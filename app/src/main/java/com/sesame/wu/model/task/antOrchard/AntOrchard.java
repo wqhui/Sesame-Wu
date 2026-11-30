@@ -1064,6 +1064,21 @@ public class AntOrchard extends ModelTask {
                 JSONObject displayConfig = jo.optJSONObject("taskDisplayConfig");
                 String title = displayConfig != null ? displayConfig.optString("title", "未知任务") : "未知任务";
                 if (AntOrchardTaskList.getValue().contains(title)) {
+                    // 黑名单里的任务原本直接跳过。这类多为游戏或跳转第三方，
+                    // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                    if (TaskStatus.TODO.name().equals(taskStatus)) {
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                            "AntOrchardTaskList", title,
+                                            jo.optString("desc", ""),
+                                            jo.optString("targetUrl", ""),
+                                            taskStatus)
+                                            .bizKey(groupId));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("果园黑名单任务交执行器失败", t);
+                        }
+                    }
                     continue;
                 }
 
