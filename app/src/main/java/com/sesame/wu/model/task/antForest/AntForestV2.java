@@ -3127,6 +3127,17 @@ public class AntForestV2 extends ModelTask {
                 } else if (TaskStatus.TODO.name().equals(taskStatus)) {
                     //黑名单任务跳过
                     if (AntForestVitalityTaskList.getValue().contains(blackTaskKey(taskTitle))) {
+                        // 黑名单里的任务原本直接跳过。这类多为游戏或跳转第三方，
+                        // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask("AntForestVitalityTaskList", taskTitle,
+                                            "", "", taskStatus)
+                                            .bizKey(taskType)
+                                            .taskSceneCode(sceneCode));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("活力值黑名单任务交执行器失败", t);
+                        }
                         continue;
                     }
                     // 周期/持续型任务（如"连续 N 天…"）：由真实行为推进、周期内常驻列表且无 RPC 可完成，
@@ -3905,6 +3916,17 @@ public class AntForestV2 extends ModelTask {
                     if (TaskStatus.TODO.name().equals(taskStatus) || rightsTimes < rightsTimesLimit) {
                         //黑名单任务跳过
                         if (AntForestVitalityTaskList.getValue().contains(blackTaskKey(title))) {
+                            // 同上：黑名单任务先交给链接/小游戏执行器试一次
+                            try {
+                                com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                        new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask("AntForestVitalityTaskList", title,
+                                                "", "", taskStatus)
+                                                .bizKey(taskType)
+                                                .rights(rightsTimes, rightsTimesLimit)
+                                                .taskSceneCode(sceneCode));
+                            } catch (Throwable t) {
+                                Log.printStackTrace("活力值黑名单任务交执行器失败", t);
+                            }
                             continue;
                         }
                         // 底线：交易/支付/充值类一律不申报、一次即永久拉黑，绝不伪造。
