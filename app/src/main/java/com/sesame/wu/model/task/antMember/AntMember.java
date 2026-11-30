@@ -537,6 +537,29 @@ public class AntMember extends ModelTask {
                                             continue;
                                         }
                                         MemberCreditSesameTaskListMap.add(title, title);
+                                        // 已在黑名单里的任务，原本永远不会被处理。这类多为游戏或
+                                        // 跳转第三方，正常流程做不了，交给链接/小游戏执行器试一次
+                                        // （执行器按每日次数上限控制）。中间加一段随机等待，
+                                        // 避免连续触发像脚本。
+                                        if (MemberCreditSesameTaskList.getValue().contains(title)) {
+                                            TimeUtil.sleep(RandomUtil.nextInt(800, 2001));
+                                            try {
+                                                com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                                        new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask("MemberCreditSesameTaskList", title,
+                                                                toCompleteVO.optString("desc", ""),
+                                                                toCompleteVO.optString("targetUrl", ""),
+                                                                toCompleteVO.optBoolean("finishFlag", false)
+                                                                        ? "FINISHED" : "TODO")
+                                                                .bizKey(toCompleteVO.optString("templateId"))
+                                                                .taskPlayType(toCompleteVO.optString("taskPlayType",
+                                                                        toCompleteVO.optString("taskProdPlayType")))
+                                                                .taskMode(toCompleteVO.optString("taskMode"))
+                                                                .taskSceneCode("zml")
+                                                                .scene("zml", "seasameList"));
+                                            } catch (Throwable t) {
+                                                Log.printStackTrace("会员黑名单任务交执行器失败", t);
+                                            }
+                                        }
                                     }
                                 }
                             }
