@@ -1039,6 +1039,19 @@ public class AntOcean extends ModelTask {
             String taskTitle = bizInfo.optString("taskTitle");
             //黑名单任务跳过
             if (AntOceanAntiepTaskList.getValue().contains(taskTitle)) {
+                // 黑名单里的任务原本直接跳过。这类多为游戏或跳转第三方，
+                // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                try {
+                    com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                            new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                    "AntOceanAntiepTaskList", taskTitle,
+                                    bizInfo.optString("taskDesc", bizInfo.optString("desc", "")),
+                                    bizInfo.optString("targetUrl", ""),
+                                    task.optString("taskStatus", ""))
+                                    .bizKey(task.optString("taskType", "")));
+                } catch (Throwable t) {
+                    Log.printStackTrace("海洋黑名单任务交执行器失败", t);
+                }
                 return false;
             }
             String sceneCode = task.getString("sceneCode");
@@ -1556,6 +1569,20 @@ public class AntOcean extends ModelTask {
                 }
                 //黑名单任务跳过
                 if (AntOceanFishBlackList.getValue().contains(taskTitle)) {
+                    // 同上：先交给链接/小游戏执行器试一次
+                    if ("TODO".equals(taskStatus)) {
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                            "AntOceanFishBlackList", taskTitle,
+                                            task.optString("desc", ""),
+                                            task.optString("targetUrl", ""),
+                                            taskStatus)
+                                            .bizKey(taskType));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("摸鱼黑名单任务交执行器失败", t);
+                        }
+                    }
                     continue;
                 }
                 // 处理其他 TODO 状态任务
