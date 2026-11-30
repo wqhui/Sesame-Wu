@@ -99,6 +99,15 @@ public class Status {
     /**
      * 读取当日整型标记（不存在时返回 0）
      */
+    /** 链接/小游戏任务当天的提交次数（按 key 分开计，跨天自动清零） */
+    public static int getGameTaskSubmitCountToday(String key) {
+        return getIntFlagToday("gameTaskSubmit::" + key);
+    }
+
+    public static void incrGameTaskSubmitToday(String key) {
+        setIntFlagToday("gameTaskSubmit::" + key, getGameTaskSubmitCountToday(key) + 1);
+    }
+
     public static int getIntFlagToday(String tag) {
         Integer value = INSTANCE.intFlagLogList.get(tag);
         return value == null ? 0 : value;

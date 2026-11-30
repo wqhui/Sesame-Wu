@@ -95,6 +95,15 @@ public class BaseModel extends Model {
 
     @Getter
     private static final IntegerModelField toastOffsetY = new IntegerModelField("toastOffsetY", "气泡纵向偏移", 0);
+
+    /** 链接/小游戏任务单个每日最大执行次数，0 表示只收集不执行 */
+    private static final IntegerModelField maxGameTaskSubmitPerDay =
+            new IntegerModelField("maxGameTaskSubmitPerDay", "链接任务 | 单个每日最大执行次数(0只收集不执行)", 1, 0, 10);
+
+    /** 链接/小游戏任务不允许执行列表 */
+    private static final SelectModelField miniGameTaskDisallowList =
+            new SelectModelField("miniGameTaskDisallowList", "链接任务 | 不允许执行列表(游戏、第三方)",
+                    new LinkedHashSet<>(), com.sesame.wu.util.idMap.MiniGameTaskListMap::getOptions);
     @Getter
     private static final BooleanModelField enableOnGoing = new BooleanModelField("enableOnGoing", "开启状态栏禁删", false);
     
@@ -146,6 +155,8 @@ public class BaseModel extends Model {
         //modelFields.addField(closeCaptchaDialogVPN);
         modelFields.addField(enableOnGoing);
         modelFields.addField(toastOffsetY);
+        modelFields.addField(maxGameTaskSubmitPerDay);
+        modelFields.addField(miniGameTaskDisallowList);
         modelFields.addField(globalRpcIntervalMin);
         modelFields.addField(globalRpcIntervalMax);
         return modelFields;
@@ -270,4 +281,31 @@ public class BaseModel extends Model {
             }
         }
     }
+    /** 当前配置下，单个链接/小游戏任务每天最多执行几次 */
+    public static int getMaxGameTaskSubmitPerDay() {
+        Integer v = maxGameTaskSubmitPerDay.getValue();
+        return v == null ? 1 : v;
+    }
+
+    public static boolean isMiniGameTaskDisallowed(String taskTitle, String listTitle) {
+        return isMiniGameTaskDisallowed(taskTitle, "", listTitle);
+    }
+
+    /** 带描述的判定：新键为「任务名[描述] + 任务列表名」，同时兼容历史只存任务名的旧键 */
+    public static boolean isMiniGameTaskDisallowed(String taskTitle, String desc, String listTitle) {
+        java.util.Set<String> value = miniGameTaskDisallowList.getValue();
+        if (value == null) {
+            return false;
+        }
+        if (value.contains(taskTitle + "[" + desc + "] | " + MessageUtil.getTaskListName(listTitle))) {
+            return true;
+        }
+        for (String item : value) {
+            if (item != null && item.startsWith(taskTitle + " | ")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 }
