@@ -355,6 +355,25 @@ public final class GoldenBeansTasks {
                             unresolved = true;
                         }
                     } else {
+                        // 黑名单里的任务原本直接跳过。这类多半是游戏或跳转第三方，
+                        // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                            "GoldenBeansTaskList", taskName,
+                                            task.optString("desc", ""),
+                                            task.optString("targetUrl", ""),
+                                            taskStatus)
+                                            .bizKey(actionType)
+                                            .rights(task.optInt("rightsTimes", 0), task.optInt("rightsTimesLimit", 0))
+                                            .taskRemain(Math.max(0, task.optInt("taskRequire", 0) - task.optInt("taskProgress", 0)))
+                                            .taskPlayType(task.optString("taskPlayType", task.optString("taskProdPlayType")))
+                                            .taskMode(task.optString("taskMode"))
+                                            .taskSceneCode(entry.taskSceneCode)
+                                            .scene(entry.taskSceneCode, entry.source));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("金豆黑名单任务交执行器失败", t);
+                        }
                         Log.record("金豆[" + entry.alias + "]任务⏭️[" + taskName + "]黑名单跳过");
                     }
                     continue;
