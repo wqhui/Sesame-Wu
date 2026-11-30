@@ -395,6 +395,21 @@ public class AntOrchard extends ModelTask {
                 // 黑名单任务跳过（用户手动加入的、以及自动拉黑机制加入的）
                 if (Boolean.TRUE.equals(AutoOrchardChouChouLeTaskList.getValue())
                         && OrchardChouChouLeTaskList.getValue().contains(title)) {
+                    // 黑名单里的任务原本直接跳过。这类多为游戏或跳转第三方，
+                    // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                    if ("TODO".equals(taskStatus)) {
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                            "OrchardChouChouLeTaskList", title,
+                                            base.optString("desc", ""),
+                                            base.optString("targetUrl", ""),
+                                            taskStatus)
+                                            .bizKey(actionType));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("抽抽乐黑名单任务交执行器失败", t);
+                        }
+                    }
                     Log.record("农场抽抽乐⏭️[" + title + "]在黑名单中，跳过");
                     continue;
                 }
