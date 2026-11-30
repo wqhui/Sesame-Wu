@@ -14,7 +14,39 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class MtopIntervalLimit {
 
-    private static final IntervalLimit DEFAULT_LIMIT = new DefaultIntervalLimit(50);
+    /**
+     * 未单独配置的 MTOP 接口用全局间隔。
+     *
+     * <p>原来写死 {@code DefaultIntervalLimit(50)}——50ms 太短，小游戏上报会在服务端
+     * 留下明显的机器特征。改成跟随设置里的「全局请求间隔」，与其它 RPC 一致，
+     * 并且每次取值都重新读配置，改完设置立即生效。
+     */
+    private static final IntervalLimit DEFAULT_LIMIT = new IntervalLimit() {
+        private volatile long time = 0L;
+
+        @Override
+        public Integer getInterval() {
+            int min = com.sesame.wu.model.normal.base.BaseModel.getGlobalRpcIntervalMin();
+            int max = com.sesame.wu.model.normal.base.BaseModel.getGlobalRpcIntervalMax();
+            if (min < 0) {
+                min = 0;
+            }
+            if (max < min) {
+                max = min;
+            }
+            return max == min ? min : com.sesame.wu.util.RandomUtil.nextInt(min, max + 1);
+        }
+
+        @Override
+        public Long getTime() {
+            return time;
+        }
+
+        @Override
+        public void setTime(Long time) {
+            this.time = time == null ? 0L : time;
+        }
+    };
 
     private static final Map<String, IntervalLimit> MTOP_LIMIT_MAP = new ConcurrentHashMap<>();
 
