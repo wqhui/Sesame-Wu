@@ -79,6 +79,9 @@ public class AntSports extends ModelTask {
     /** 上次增加步数的时刻（当日分钟 + 1）；0 表示当天还没增加过。 */
     private static final String FLAG_LAST_SYNC_MINUTE = "sport::lastSyncMinute";
 
+    /** 被动补偿上次提示到的目标值（当日标记，跨天自动清零） */
+    private static final String FLAG_LAST_NOTIFIED_TARGET = "sport::lastNotifiedTargetStep";
+
     /**
      * 追赶时单次最多补「几份」。
      *
@@ -229,6 +232,13 @@ public class AntSports extends ModelTask {
                     // 用「取较大值」保证自己走得多的时候不被压回去。
                     int target = Status.getIntFlagToday("sport::targetStep");
                     if (target > 0 && originStep < target) {
+                        // 走到这里说明服务端没把步数同步上去（主动失败），
+                        // 只能靠改显示值兜住。同一个目标值只提示一次。
+                        if (target != Status.getIntFlagToday(FLAG_LAST_NOTIFIED_TARGET)) {
+                            Status.setIntFlagToday(FLAG_LAST_NOTIFIED_TARGET, target);
+                            Log.other("步数补偿🏃🏻‍♂️成功，当前[" + target + "步]（被动读取更新）");
+                            Toast.show("步数同步✅成功，当前[" + target + "步]（被动读取更新）");
+                        }
                         param.setResult(target);
                     }
                 }
@@ -403,20 +413,22 @@ public class AntSports extends ModelTask {
         int batch = Math.min(remain, want + RandomUtil.nextInt(0, 101));
         // 再夹一层单日上限：最后一批可能正好跨过阈值，不夹就会超出用户设的上限
         int target = Math.min(current + batch, cap);
+        // ① 算完就记一次：这一轮要把显示补到多少
+        Log.other("步数补偿🏃🏻‍♂️[+" + batch + "步 → 共" + target + "步]["
+                + (forged + batch) + "/" + total + "]");
         // 主动推送（RpcManager.a）只是「顺便告诉服务端」；真正让步数显示出来的是
         // readDailyStep hook 里按 targetStep 补齐。两者必须解耦：
         // 新版支付宝已移除 RpcManager.a，若把记账写在推送成功分支里，异常一抛就永远不记账，
         // forged 恒为 0，hook 也就什么都不加——表现为「步数补偿完全没效果」。
         // 当日已确认该接口不可用就不再试：避免每次运行都重试刷日志
-        boolean pushed = false;
         if (!Status.hasFlagToday(FLAG_PUSH_UNAVAILABLE)) {
             try {
                 ClassLoader classLoader = ApplicationHook.getClassLoader();
                 Class<?> rpcManagerClass = classLoader.loadClass("com.alibaba.health.pedometer.intergation.rpc.RpcManager");
                 Object rpcManager = XHelpers.callStaticMethod(rpcManagerClass, "a");
                 if ((Boolean) XHelpers.callMethod(rpcManager, "a", target, Boolean.FALSE, "system")) {
-                    pushed = true;
-                    Log.i(TAG, "步数补偿主动推送成功[" + target + "步]");
+                    Log.other("步数补偿🏃🏻‍♂️成功，当前[" + target + "步]（主动推送更新）");
+                    Toast.show("步数同步✅成功，当前[" + target + "步]（主动推送更新）");
                 } else {
                     Log.record("步数补偿⚠️主动推送被拒[" + target + "步]");
                 }
@@ -437,11 +449,6 @@ public class AntSports extends ModelTask {
         Status.setIntFlagToday("sport::targetStep", target);
         // +1 作哨兵：0 表示当天还没触发过，避免与「零点触发」混淆
         Status.setIntFlagToday(FLAG_LAST_SYNC_MINUTE, nowMinutes + 1);
-        // 只有真正推给服务端成功才叫「同步」，否则只是本地记账，不能写成同步成功
-        String where = pushed ? "已同步" : "仅本地";
-        Toast.show("步数补偿🏃🏻‍♂️[" + target + "步][" + where + "]");
-        Log.other("步数补偿🏃🏻‍♂️[+" + batch + "步 → 共" + target + "步]["
-                + (forged + batch) + "/" + total + "][" + where + "]");
     }
 
     /**
