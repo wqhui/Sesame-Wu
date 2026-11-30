@@ -348,6 +348,14 @@ public class AntDodo extends ModelTask {
     private Boolean finishTask(String sceneCode, String taskType, String taskTitle) {
         //黑名单任务跳过
         if (AntDodoTaskList.getValue().contains(taskTitle)) {
+            // 同上：黑名单任务先交给链接/小游戏执行器试一次
+            try {
+                com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                        new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask("AntDodoTaskList", taskTitle, "", "", "TODO")
+                                .bizKey(taskType));
+            } catch (Throwable t) {
+                Log.printStackTrace("多多种树黑名单任务交执行器失败", t);
+            }
             return false;
         }
         // 做不了的当天只试一次、临时故障留待下一轮（见 TaskAttemptPolicy）

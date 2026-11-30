@@ -733,6 +733,18 @@ public class AntSports extends ModelTask {
                 }
                 //黑名单任务跳过
                 if (AntSportsTaskList.getValue().contains(taskName)) {
+                    // 黑名单里的任务原本直接跳过。这类多为游戏或跳转第三方，
+                    // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                    try {
+                        com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask("AntSportsTaskList", taskName,
+                                        jo.optString("desc", ""),
+                                        jo.optString("targetUrl", ""),
+                                        taskStatus)
+                                        .bizKey(jo.optString("taskId", "")));
+                    } catch (Throwable t) {
+                        Log.printStackTrace("运动黑名单任务交执行器失败", t);
+                    }
                     continue;
                 }
                 if (!jo.has("taskAction")) {

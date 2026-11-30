@@ -692,6 +692,17 @@ public class AntStall extends ModelTask {
                 String title = bizInfo.getString("title");
                 //黑名单任务跳过
                 if (AntStallTaskList.getValue().contains(title)) {
+                    // 同上：黑名单任务先交给链接/小游戏执行器试一次
+                    try {
+                        com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask("AntStallTaskList", title,
+                                        bizInfo.optString("desc", ""),
+                                        bizInfo.optString("targetUrl", ""),
+                                        taskStatus)
+                                        .bizKey(taskType));
+                    } catch (Throwable t) {
+                        Log.printStackTrace("摊位黑名单任务交执行器失败", t);
+                    }
                     continue;
                 }
                 
