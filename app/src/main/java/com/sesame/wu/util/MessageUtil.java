@@ -268,6 +268,53 @@ public class MessageUtil {
         return false;
     }
 
+    /** 任务列表代号 → 中文名，用于日志与提示 */
+    public static String getTaskListName(String listTitle) {
+        if (listTitle == null || listTitle.isEmpty()) {
+            return "";
+        }
+        switch (listTitle) {
+            case "AntForestVitalityTaskList":
+                return "活力值";
+            case "AntForestHuntTaskList":
+                return "森林抽抽乐";
+            case "MonopolyTaskList":
+                return "保护地";
+            case "AntFarmDoFarmTaskList":
+                return "饲料";
+            case "AntOrchardTaskList":
+                return "果园";
+            case "GoldenBeansTaskList":
+                return "金豆";
+            default:
+                return listTitle;
+        }
+    }
+
+    /** 按任务列表所属模块选择日志出口，避免森林/庄园的记录混在一起 */
+    public static void logByTaskList(String listTitle, String message) {
+        switch (listTitle == null ? "" : listTitle) {
+            case "AntForestVitalityTaskList":
+            case "AntForestHuntTaskList":
+            case "MonopolyTaskList":
+            case "AntDodoTaskList":
+            case "AntOceanAntiepTaskList":
+            case "AntOceanFishBlackList":
+                Log.forest(message);
+                break;
+            case "AntFarmDoFarmTaskList":
+            case "AntFarmDrawMachineTaskList":
+            case "AntFarmChickenChefTaskList":
+            case "AntOrchardTaskList":
+            case "AntOrchardDrawTaskList":
+            case "GoldenBeansTaskList":
+                Log.farm(message);
+                break;
+            default:
+                Log.other(message);
+        }
+    }
+
     public static void checkResultCodeAndMarkTaskBlackList(String listTitle, String taskTitle, JSONObject jo) {
         try {
             if (jo == null) {

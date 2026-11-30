@@ -602,6 +602,24 @@ public class FileUtil {
         return file;
     }
     
+    /** 小游戏任务图标缓存（本项目不做图标，保留路径避免调用方报错） */
+    public static File getMiniGameTaskIconMapFile() {
+        File file = new File(MAIN_DIRECTORY_FILE, "MiniGameTaskIcon.json");
+        if (file.exists() && file.isDirectory()) {
+            file.delete();
+        }
+        return file;
+    }
+
+    /** 小游戏任务收集表（所有账号共用） */
+    public static File getMiniGameTaskListMapFile() {
+        File file = new File(MAIN_DIRECTORY_FILE, "MiniGameTask.json");
+        if (file.exists() && file.isDirectory()) {
+            file.delete();
+        }
+        return file;
+    }
+
     public static File getAntMemberTaskListMapFile() {
         File file = new File(MAIN_DIRECTORY_FILE, "AntMemberTask.json");
         if (file.exists() && file.isDirectory()) {
