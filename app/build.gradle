@@ -87,9 +87,6 @@ android {
         }
     }
     sourceSets {
-        main {
-            jniLibs.srcDirs = ['src/main/jniLibs']
-        }
         // 现代版（libxposed API 102）：normal / compatible 共享同一份 modern 代码与 Xposed 元数据
         normal {
             java.srcDirs += ['src/modern/java']
@@ -107,9 +104,6 @@ android {
     packaging {
         resources {
             merges += "META-INF/xposed/**"
-        }
-        jniLibs {
-            useLegacyPackaging = true
         }
     }
     compileOptions {

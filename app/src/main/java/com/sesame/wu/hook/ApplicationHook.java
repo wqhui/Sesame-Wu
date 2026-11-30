@@ -63,7 +63,6 @@ import com.sesame.wu.rpc.bridge.RpcVersion;
 import com.sesame.wu.rpc.intervallimit.RpcIntervalLimit;
 import com.sesame.wu.util.ClassUtil;
 import com.sesame.wu.util.FileUtil;
-import io.github.lazyimmortal.sesame.util.LibraryUtil;
 import com.sesame.wu.util.Log;
 import com.sesame.wu.util.NotificationUtil;
 import com.sesame.wu.util.PermissionUtil;
@@ -332,7 +331,7 @@ public class ApplicationHook {
             try {
                 XHelpers.findAndHookMethod("android.app.Service", classLoader, "onCreate", new XC_MethodHook() {
 
-                    @SuppressLint({"WakelockTimeout", "UnsafeDynamicallyLoadedCode"})
+                    @SuppressLint("WakelockTimeout")
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         // 1. 获取目标 Service 实例（appService 是 Service 子类，也是 Context 类型）
@@ -356,21 +355,6 @@ public class ApplicationHook {
 
                         Log.i(TAG, "Service onCreate");
                         context = appService.getApplicationContext();
-                        // 这个库提供的是水印、庄园任务加速之类的可选能力，加载不到不影响主流程。
-                        // 免 root 框架（模块被合并进宿主）下，模块 App 往往没有单独安装，
-                        // 取不到 native 目录会返回 null，直接 System.load 会抛异常并中断整个
-                        // Service.onCreate 钩子，导致主线程 Handler 和主任务都建不出来、
-                        // 模块完全没有反应。所以这里必须独立兜住。
-                        try {
-                            String libSesamePath = LibraryUtil.getLibSesamePath(context);
-                            if (libSesamePath != null) {
-                                System.load(libSesamePath);
-                            } else {
-                                Log.record("未取到 native 库路径，跳过加载（不影响主流程）");
-                            }
-                        } catch (Throwable t) {
-                            Log.record("加载 native 库失败，跳过（不影响主流程）：" + t);
-                        }
                         service = appService;
                         mainHandler = new Handler(Looper.getMainLooper());
                         mainTask = BaseTask.newInstance("MAIN_TASK", new Runnable() {

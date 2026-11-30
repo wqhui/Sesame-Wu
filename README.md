@@ -50,7 +50,7 @@ keyPassword=你的口令
 
 - **模块框架**：[libxposed](https://github.com/libxposed/api) API 102（LSPosed 加载，Normal / Compatible）；Legacy 变体走传统 Xposed API ≤93（assets/xposed_init）
 - **UI**：Jetpack Compose + [Miuix](https://github.com/compose-miuix-ui/miuix)，叠加自研拟态设计层（`Neumorphic.kt`）
-- **核心逻辑**：沿用 Sesame-M 任务模型（`model/task/*`），JNI 桥接保留 `io.github.lazyimmortal.sesame.util.LibraryUtil`（libsesame.so 符号绑定，不可改名）
+- **核心逻辑**：沿用 Sesame-M 任务模型（`model/task/*`），全部逻辑由 Java 实现，不依赖 native 库，安装包不再携带 `.so`
 - **构建**：Gradle 9.4 / AGP 9.2 / Kotlin 2.4，仓库指向国内镜像，大陆网络可直连编译
 
 ## 使用条款（沿用上游）

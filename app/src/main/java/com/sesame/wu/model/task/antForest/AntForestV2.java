@@ -993,6 +993,10 @@ public class AntForestV2 extends ModelTask {
     }
 
     private void collectPKEnergy() {
+        if (isForestRestricted()) {
+            logForestRestrictSkip("收取PK能量");
+            return;
+        }
         try {
             JSONObject pkObject = new JSONObject(AntForestRpcCall.queryTopEnergyChallengeRanking());
             if (!MessageUtil.checkResultCode(TAG + "获取PK排行榜失败:", pkObject)) {
@@ -1042,6 +1046,64 @@ public class AntForestV2 extends ModelTask {
                 AntForestV2.this.notifyAll();
             }
         }
+    }
+
+    /** 蚂蚁森林账号受限提示文案（"您暂时无法使用蚂蚁森林，请X天后再试…"）。 */
+    private static final String FOREST_RESTRICT_NOTICE = "暂时无法使用蚂蚁森林";
+
+    /** 当日出现账号受限的标识，出现后当天不再尝试好友浇水和收取好友/PK能量（组队/真爱合种除外）。 */
+    private static final String FOREST_RESTRICT_FLAG = "Forest::restricted";
+
+    /** 账号受限拦截日志是否已打过的标识，避免每个请求都刷屏（当天只打第一条）。 */
+    private static final String FOREST_RESTRICT_LOG_FLAG = "Forest::restricted::logged";
+
+    /** 账号受限原文的缓存键，跳过日志里带上服务端原文（含具体天数）。 */
+    private static final String FOREST_RESTRICT_TIP_KEY = "ForestRestrictTip";
+
+    /** 未记录到服务端原文时使用的提示文案。 */
+    private static final String FOREST_RESTRICT_DEFAULT_TIP =
+            "您暂时无法使用蚂蚁森林，请4天后再试，同时遵守《蚂蚁森林用户使用须知》";
+
+    /** 账号受限提示原文，用于在跳过日志中告诉用户原因和天数。 */
+    private static String forestRestrictTip() {
+        String tip = RuntimeInfo.getInstance().getString(FOREST_RESTRICT_TIP_KEY);
+        return tip.isEmpty() ? FOREST_RESTRICT_DEFAULT_TIP : tip;
+    }
+
+    /**
+     * 当天是否已出现账号受限。
+     * 出现后当天不再尝试好友浇水、收取好友/PK能量，避免连续的无效请求。
+     */
+    private static boolean isForestRestricted() {
+        return Status.hasFlagToday(FOREST_RESTRICT_FLAG);
+    }
+
+    /**
+     * 账号受限时的拦截日志：当天只在第一条拦截时打详细原因（含服务端给的天数），
+     * 后续拦截静默返回，避免每个请求都刷屏。
+     */
+    private static void logForestRestrictSkip(String action) {
+        if (Status.hasFlagToday(FOREST_RESTRICT_LOG_FLAG)) {
+            return;
+        }
+        Status.flagToday(FOREST_RESTRICT_LOG_FLAG, UserIdMap.getCurrentUid());
+        Log.forest("蚂蚁森林🚫" + forestRestrictTip() + "，跳过" + action);
+    }
+
+    /**
+     * 从浇水/收取能量的返回文案中识别账号限制，并打上当天标识；
+     * 当天只提示一次。
+     */
+    private static synchronized void checkForestRestrict(String resultDesc) {
+        if (resultDesc == null || !resultDesc.contains(FOREST_RESTRICT_NOTICE)) {
+            return;
+        }
+        if (Status.hasFlagToday(FOREST_RESTRICT_FLAG)) {
+            return;
+        }
+        Log.forest("蚂蚁森林🚫" + resultDesc + "，今日不再进行好友浇水和收取好友/PK能量（组队/真爱合种除外）");
+        RuntimeInfo.getInstance().put(FOREST_RESTRICT_TIP_KEY, resultDesc);
+        Status.flagToday(FOREST_RESTRICT_FLAG, UserIdMap.getCurrentUid());
     }
 
     private JSONObject querySelfHome() {
@@ -1143,7 +1205,12 @@ public class AntForestV2 extends ModelTask {
 
     private JSONObject collectUserEnergy(String userId, JSONObject userHomeObject, String getType) {
         try {
+            if (isForestRestricted() && !Objects.equals(userId, selfId)) {
+                // 账号受限：不收取好友/PK能量，也不添加蹲点收取
+                return userHomeObject;
+            }
             if (!MessageUtil.checkResultCode(TAG, userHomeObject)) {
+                checkForestRestrict(userHomeObject.optString("resultDesc", ""));
                 return userHomeObject;
             }
 
@@ -1340,6 +1407,10 @@ public class AntForestV2 extends ModelTask {
             if (hasErrorWait) {
                 return;
             }
+            if (isForestRestricted()) {
+                logForestRestrictSkip("收取" + ("PK".equals(getType) ? "PK" : "好友") + "能量");
+                return;
+            }
             collectFriendsEnergy(new JSONObject(AntForestRpcCall.fillUserRobFlag(new JSONArray(idList).toString())), getType);
         } catch (Exception e) {
             Log.printStackTrace(e);
@@ -1348,6 +1419,10 @@ public class AntForestV2 extends ModelTask {
 
     private void collectFriendsEnergy(JSONObject friendsObject, String getType) {
         if (hasErrorWait) {
+            return;
+        }
+        if (isForestRestricted()) {
+            logForestRestrictSkip("收取" + ("PK".equals(getType) ? "PK" : "好友") + "能量");
             return;
         }
         try {
@@ -1558,6 +1633,10 @@ public class AntForestV2 extends ModelTask {
         if (hasErrorWait) {
             return;
         }
+        if (isForestRestricted() && !Objects.equals(collectEnergyEntity.getUserId(), selfId)) {
+            // 账号受限：不收取好友/PK（含蹲点）能量
+            return;
+        }
         Runnable runnable = () -> {
             try {
                 String userId = collectEnergyEntity.getUserId();
@@ -1617,6 +1696,11 @@ public class AntForestV2 extends ModelTask {
                         return;
                     }
                     Log.record("[" + username + "]" + jo.optString("resultDesc", ""));
+                    checkForestRestrict(jo.optString("resultDesc", ""));
+                    if (isForestRestricted()) {
+                        // 账号被限制（请X天后再试）：不再重试收取
+                        return;
+                    }
                     if (tryCount < tryCountInt) {
                         collectEnergyEntity.setNeedRetry();
                         collectEnergy(collectEnergyEntity, username);
@@ -2539,6 +2623,10 @@ public class AntForestV2 extends ModelTask {
     }
 
     private void waterFriendEnergy() {
+        if (isForestRestricted()) {
+            logForestRestrictSkip("好友浇水");
+            return;
+        }
         String taskUid = UserIdMap.getCurrentUid();
         int waterEnergy = WaterFriendType.waterEnergy[waterFriendType.getValue()];
         if (waterEnergy == 0) {
@@ -2571,6 +2659,12 @@ public class AntForestV2 extends ModelTask {
                         if (!waterCountKVNode.getValue()) {
                             break;
                         }
+                    } else {
+                        // 查询好友森林页失败也识别账号限制，受限后不再继续浇水
+                        checkForestRestrict(jo.optString("resultDesc", ""));
+                        if (isForestRestricted()) {
+                            break;
+                        }
                     }
                 } catch (Throwable t) {
                     Log.i(TAG, "waterFriendEnergy err:");
@@ -2583,6 +2677,10 @@ public class AntForestV2 extends ModelTask {
     private KVNode<Integer, Boolean> returnFriendWater(String userId, String bizNo, int count, int waterEnergy) {
         if (bizNo == null || bizNo.isEmpty()) {
             return new KVNode<>(0, true);
+        }
+        if (isForestRestricted()) {
+            // 账号受限：停止继续浇水，避免连续无效请求
+            return new KVNode<>(0, false);
         }
         int wateredTimes = 0;
         boolean isContinue = true;
@@ -2621,6 +2719,12 @@ public class AntForestV2 extends ModelTask {
                     default:
                         Log.record("好友浇水🚿" + jo.optString("resultDesc", ""));
                         Log.i(jo.toString());
+                        checkForestRestrict(jo.optString("resultDesc", ""));
+                        if (isForestRestricted()) {
+                            // 账号被限制（请X天后再试）：本次以及后续好友都不再尝试浇水
+                            isContinue = false;
+                            break label;
+                        }
                         break;
                 }
             }
@@ -6374,6 +6478,10 @@ public class AntForestV2 extends ModelTask {
         @Override
         public Runnable setRunnable() {
             return () -> {
+                if (isForestRestricted() && !Objects.equals(userId, selfId)) {
+                    logForestRestrictSkip("蹲点收取[" + userName + "]");
+                    return;
+                }
                 //String userName = UserIdMap.getMaskName(userId);
                 int averageInteger = offsetTimeMath.getAverageInteger();
                 long readyTime = produceTime - advanceTimeInt + averageInteger - delayTimeMath.getAverageInteger() - System.currentTimeMillis() + 70;
