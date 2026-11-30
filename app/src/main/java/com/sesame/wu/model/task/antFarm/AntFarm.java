@@ -2217,6 +2217,20 @@ public class AntFarm extends ModelTask {
                 if (AntFarmDoFarmTaskList.getValue().contains(title)) {
                     if (taskStatus == TaskStatus.FINISHED) {
                         receiveFarmTaskAward(jo);
+                    } else if (taskStatus == TaskStatus.TODO) {
+                        // 黑名单里的任务原本直接跳过。这类多为游戏或跳转第三方，
+                        // 正常流程做不了，先交给链接/小游戏执行器试一次（每日有次数上限）。
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                            "AntFarmDoFarmTaskList", title,
+                                            jo.optString("desc", ""),
+                                            jo.optString("targetUrl", ""),
+                                            taskStatus.name())
+                                            .bizKey(jo.optString("taskId", "")));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("饲料黑名单任务交执行器失败", t);
+                        }
                     }
                     continue;
                 }
@@ -4022,6 +4036,20 @@ public class AntFarm extends ModelTask {
                 //黑名单任务跳过
                 if (AntFarmDrawMachineTaskList.getValue().contains(title)) {
                     todoSkipped++;
+                    // 同上：黑名单任务先交给链接/小游戏执行器试一次
+                    if (TaskStatus.TODO.name().equals(taskStatus)) {
+                        try {
+                            com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
+                                    new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
+                                            "AntFarmDrawMachineTaskList", title,
+                                            jo.optString("desc", ""),
+                                            jo.optString("targetUrl", ""),
+                                            taskStatus)
+                                            .bizKey(taskId));
+                        } catch (Throwable t) {
+                            Log.printStackTrace("抽奖机黑名单任务交执行器失败", t);
+                        }
+                    }
                     Log.farm("抽抽乐⏭️跳过[" + title + "]#黑名单");
                     continue;
                 }
