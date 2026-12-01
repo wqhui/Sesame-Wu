@@ -1,6 +1,6 @@
 package com.sesame.wu.mtop.bridge;
 
-import de.robv.android.xposed.XposedHelpers;
+import com.sesame.wu.util.XHelpers;
 import com.sesame.wu.util.Log;
 
 /**
@@ -18,11 +18,11 @@ public class MtopHook {
         synchronized (MtopHook.class) {
             if (instance != null) return instance;
             try {
-                Class<?> laa = XposedHelpers.findClass(
+                Class<?> laa = XHelpers.findClass(
                     "com.alipay.mobile.framework.LauncherApplicationAgent", loader);
-                Object app = XposedHelpers.callStaticMethod(laa, "getInstance");
-                Object ctx = XposedHelpers.callMethod(app, "getMicroApplicationContext");
-                Object svc = XposedHelpers.callMethod(ctx, "findServiceByInterface",
+                Object app = XHelpers.callStaticMethod(laa, "getInstance");
+                Object ctx = XHelpers.callMethod(app, "getMicroApplicationContext");
+                Object svc = XHelpers.callMethod(ctx, "findServiceByInterface",
                     "com.alipay.android.phone.mobilesdk.mtop.MtopService");
                 if (svc != null) {
                     instance = svc;

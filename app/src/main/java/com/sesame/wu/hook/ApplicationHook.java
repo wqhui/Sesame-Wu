@@ -111,11 +111,6 @@ public class ApplicationHook {
     @Getter
     private static AlipayVersion alipayVersion = new AlipayVersion("");
 
-    /** 当前宿主版本，供需要拼接版本号的上报逻辑使用 */
-    public static AlipayVersion getAlipayVersion() {
-        return alipayVersion;
-    }
-
     @Getter
     private static volatile boolean hooked = false;
 
