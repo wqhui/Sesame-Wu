@@ -424,8 +424,12 @@ public class AntSports extends ModelTask {
         if (!Status.hasFlagToday(FLAG_PUSH_UNAVAILABLE)) {
             try {
                 ClassLoader classLoader = ApplicationHook.getClassLoader();
-                Class<?> rpcManagerClass = classLoader.loadClass("com.alibaba.health.pedometer.intergation.rpc.RpcManager");
-                Object rpcManager = XHelpers.callStaticMethod(rpcManagerClass, "a");
+                Object rpcManager = resolveRpcManager(classLoader);
+                if (rpcManager == null) {
+                    // 包一层：下面的降级判断看的是 getCause()，直接抛 NoSuchMethodException
+                    // 的 cause 是 null，会走到「失败」分支并每轮重试
+                    throw new RuntimeException(new NoSuchMethodException("RpcManager 单例不可用"));
+                }
                 if ((Boolean) XHelpers.callMethod(rpcManager, "a", target, Boolean.FALSE, "system")) {
                     Log.other("步数补偿🏃🏻‍♂️成功，当前[" + target + "步]（主动推送更新）");
                     Toast.show("步数同步✅成功，当前[" + target + "步]（主动推送更新）");
@@ -3482,4 +3486,50 @@ public class AntSports extends ModelTask {
         String[] nickNames = {"不训练", "跳芭蕾", "打沙包", "举杠铃", "扭秧歌", "玩滑板", "踩泥坑"};
         String[] itemTypes = {"", "ballet", "sandbag", "barbell", "yangko", "skate", "mud"};
     }
+    /**
+     * 取步数上报用的 RpcManager 单例。
+     *
+     * <p>各版本存放位置不同，两条路都试：
+     * <ul>
+     *     <li>旧版：{@code RpcManager} 自带静态工厂 {@code a()}</li>
+     *     <li>新版：静态工厂已移除，单例搬到了 {@code healthcommon} 的混淆类静态字段，
+     *         字段名在不同小版本里还不一致，按候选名依次取</li>
+     * </ul>
+     *
+     * @return 取不到返回 null，调用方按「接口不可用」降级
+     */
+    private static Object resolveRpcManager(ClassLoader classLoader) {
+        Class<?> rpcManagerClass;
+        try {
+            rpcManagerClass = classLoader.loadClass("com.alibaba.health.pedometer.intergation.rpc.RpcManager");
+        } catch (Throwable t) {
+            return null;
+        }
+        try {
+            Object rpcManager = XHelpers.callStaticMethod(rpcManagerClass, "a");
+            if (rpcManager != null) {
+                return rpcManager;
+            }
+        } catch (Throwable ignored) {
+            // 新版没有静态工厂，往下走字段路径
+        }
+        Class<?> holderClass;
+        try {
+            holderClass = classLoader.loadClass("com.alipay.mobile.healthcommon.obfuscated.c.a");
+        } catch (Throwable t) {
+            return null;
+        }
+        for (String field : new String[]{"a", "f198771a"}) {
+            try {
+                Object rpcManager = XHelpers.getStaticObjectField(holderClass, field);
+                if (rpcManager != null) {
+                    return rpcManager;
+                }
+            } catch (Throwable ignored) {
+                // 这个字段名不在，换下一个
+            }
+        }
+        return null;
+    }
+
 }
