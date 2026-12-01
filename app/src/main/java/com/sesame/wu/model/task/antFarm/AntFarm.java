@@ -1409,7 +1409,11 @@ public class AntFarm extends ModelTask {
                 if (assign > 0) {
                     String activityId = activityInfo.optString("activityId", "");
                     String projectName = activityInfo.optString("projectName", "");
-                    donation(activityId, projectName, assign);
+                    // 自营项目必须指定标的物，取不到就跳过（服务端会以「没有指定标的物」拒绝）
+                    JSONObject donationTarget = "SOLDBY".equals(activityInfo.optString("projectType"))
+                            ? getSoldByDonationTarget(activityInfo.optString("projectId"))
+                            : null;
+                    donation(activityId, projectName, assign, donationTarget);
                     remaining -= assign;
                 }
             }
@@ -1420,9 +1424,14 @@ public class AntFarm extends ModelTask {
     }
 
     private Boolean donation(String activityId, String activityName, int donationAmount, int count) {
+        return donation(activityId, activityName, donationAmount, count, null);
+    }
+
+    private Boolean donation(String activityId, String activityName, int donationAmount, int count,
+                             JSONObject donationTarget) {
         boolean isDonation = false;
         for (int i = 0; i < count; i++) {
-            if (!donation(activityId, activityName, donationAmount)) {
+            if (!donation(activityId, activityName, donationAmount, donationTarget)) {
                 break;
             }
             isDonation = true;
@@ -1432,11 +1441,26 @@ public class AntFarm extends ModelTask {
     }
 
     private Boolean donation(String activityId, String activityName, int donationAmount) {
+        return donation(activityId, activityName, donationAmount, null);
+    }
+
+    private Boolean donation(String activityId, String activityName, int donationAmount,
+                             JSONObject donationTarget) {
         if (harvestBenevolenceScore < donationAmount) {
             return false;
         }
         try {
-            JSONObject jo = new JSONObject(AntFarmRpcCall.donation(activityId, donationAmount));
+            String result = donationTarget == null
+                    ? AntFarmRpcCall.donation(activityId, donationAmount)
+                    : AntFarmRpcCall.donation(activityId, donationAmount,
+                            donationTarget.optString("batchId"),
+                            donationTarget.optString("projectId"),
+                            donationTarget.optString("targetId"));
+            JSONObject jo = new JSONObject(result);
+            // 自营项目缺标的物属于正常跳过，不当成错误
+            if (jo.optString("memo").contains("没有指定标的物")) {
+                return false;
+            }
             if (!MessageUtil.checkMemo(TAG, jo)) {
                 return false;
             }
@@ -5869,4 +5893,54 @@ public class AntFarm extends ModelTask {
             return nickNames[ordinal()];
         }
     }
+    /**
+     * 取自营项目的可捐标的物。
+     *
+     * <p>自营项目必须指定 batchId / projectId / targetId，否则服务端会以
+     * 「捐赠的是自营项目但是没有指定标的物」拒绝。这里取第一个未完成的标的。
+     *
+     * @return 取不到返回 null，调用方按「跳过该项目」处理
+     */
+    private JSONObject getSoldByDonationTarget(String projectId) {
+        if (projectId == null || projectId.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONObject jo = new JSONObject(AntFarmRpcCall.getSoldByProjectInfo(projectId));
+            if (!MessageUtil.checkMemo(TAG, jo)) {
+                return null;
+            }
+            JSONObject activityInfo = jo.optJSONObject("activityInfo");
+            JSONArray batchInfo = activityInfo == null ? null : activityInfo.optJSONArray("batchInfo");
+            if (batchInfo == null) {
+                return null;
+            }
+            for (int i = 0; i < batchInfo.length(); i++) {
+                JSONObject batch = batchInfo.optJSONObject(i);
+                if (batch == null) {
+                    continue;
+                }
+                JSONArray targetList = batch.optJSONArray("targetList");
+                if (targetList == null) {
+                    continue;
+                }
+                for (int j = 0; j < targetList.length(); j++) {
+                    JSONObject target = targetList.optJSONObject(j);
+                    if (target == null || target.optBoolean("finished")) {
+                        continue;
+                    }
+                    JSONObject donationTarget = new JSONObject();
+                    donationTarget.put("batchId", batch.optString("batchId"));
+                    donationTarget.put("projectId", projectId);
+                    donationTarget.put("targetId", target.optString("targetId"));
+                    return donationTarget;
+                }
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "getSoldByDonationTarget err:");
+            Log.printStackTrace(TAG, t);
+        }
+        return null;
+    }
+
 }

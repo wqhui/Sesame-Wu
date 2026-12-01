@@ -118,6 +118,39 @@ public class AntFarmRpcCall {
         return ApplicationHook.requestString("com.alipay.antfarm.getProjectInfo", args);
     }
 
+    /** 自营项目的标的物（批次 + 目标），用于指定捐赠对象 */
+    public static String getSoldByProjectInfo(String projectId) {
+        String args = "[{\"projectId\":\"" + projectId + "\",\"requestType\":\"NORMAL\","
+                + "\"sceneCode\":\"ANTFARM\",\"source\":\"ANTFARM\",\"version\":\"12.12.56.8000\"}]";
+        return ApplicationHook.requestString("com.alipay.antfarm.getSoldByProjectInfo", args);
+    }
+
+    /**
+     * 指定标的物捐赠。
+     *
+     * <p>自营项目必须带 batchId / projectId / targetId，否则服务端会以
+     * 「捐赠的是自营项目但是没有指定标的物」拒绝。
+     */
+    public static String donation(String activityId, int donationAmount, String batchId,
+                                  String projectId, String targetId) throws JSONException {
+        JSONObject args = new JSONObject();
+        args.put("activityId", activityId);
+        args.put("batchId", batchId);
+        args.put("bizCode", "undefined");
+        args.put("businessCoinType", "BENE_SCORE");
+        args.put("cele", 1);
+        args.put("donationAmount", donationAmount);
+        args.put("projectId", projectId);
+        args.put("requestType", "NORMAL");
+        args.put("sceneCode", "ANTFARM");
+        args.put("source", "ANTFARM");
+        args.put("subBizCode", "undefined");
+        args.put("targetId", targetId);
+        args.put("userToken", "");
+        args.put("version", "12.12.56.8000");
+        return ApplicationHook.requestString("com.alipay.antfarm.donation", new JSONArray().put(args).toString());
+    }
+
     public static String donation(String activityId, int donationAmount) {
         String args1 = "[{\"activityId\":\"" + activityId + "\",\"donationAmount\":" + donationAmount + "," + "\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"version\":\"" + VERSION + "\"}]";
         return ApplicationHook.requestString("com.alipay.antfarm.donation", args1);
