@@ -489,6 +489,8 @@ public class AntForestV2 extends ModelTask {
             selfId = UserIdMap.getCurrentUid();
             hasErrorWait = false;
             wateringExecutedThisRound = false;
+            // 受限状态按「单次执行」算：号可能当天就解封，不能按天拦一整天
+            resetForestRestrict();
 
             //GameTask.Orchard_ncscc.report("农场上车车", 1);
             if (!TaskCommon.IS_ENERGY_TIME && waterFriendEnergyFirst.getValue()) {
@@ -1051,59 +1053,57 @@ public class AntForestV2 extends ModelTask {
     /** 蚂蚁森林账号受限提示文案（"您暂时无法使用蚂蚁森林，请X天后再试…"）。 */
     private static final String FOREST_RESTRICT_NOTICE = "暂时无法使用蚂蚁森林";
 
-    /** 当日出现账号受限的标识，出现后当天不再尝试好友浇水和收取好友/PK能量（组队/真爱合种除外）。 */
-    private static final String FOREST_RESTRICT_FLAG = "Forest::restricted";
 
-    /** 账号受限拦截日志是否已打过的标识，避免每个请求都刷屏（当天只打第一条）。 */
-    private static final String FOREST_RESTRICT_LOG_FLAG = "Forest::restricted::logged";
 
-    /** 账号受限原文的缓存键，跳过日志里带上服务端原文（含具体天数）。 */
-    private static final String FOREST_RESTRICT_TIP_KEY = "ForestRestrictTip";
 
     /** 未记录到服务端原文时使用的提示文案。 */
     private static final String FOREST_RESTRICT_DEFAULT_TIP =
             "您暂时无法使用蚂蚁森林，请4天后再试，同时遵守《蚂蚁森林用户使用须知》";
 
-    /** 账号受限提示原文，用于在跳过日志中告诉用户原因和天数。 */
+    /** 本次执行是否出现账号受限。用瞬时状态而不是当日标记：号可能当天就解封，
+     *  按天拦截会导致解封后一整天都不再执行。 */
+    private static volatile boolean forestRestricted = false;
+
+    /** 本次执行的受限原文，用于拼接跳过日志。 */
+    private static volatile String forestRestrictTip = "";
+
+    /** 本次执行已输出过跳过日志的模块，避免重复刷屏。 */
+    private static final java.util.Set<String> restrictSkipLogged =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** 每轮执行前重置，保证「单次执行」语义。 */
+    public static synchronized void resetForestRestrict() {
+        forestRestricted = false;
+        forestRestrictTip = "";
+        restrictSkipLogged.clear();
+    }
+
     private static String forestRestrictTip() {
-        String tip = RuntimeInfo.getInstance().getString(FOREST_RESTRICT_TIP_KEY);
-        return tip.isEmpty() ? FOREST_RESTRICT_DEFAULT_TIP : tip;
+        String tip = forestRestrictTip;
+        return tip == null || tip.isEmpty() ? FOREST_RESTRICT_DEFAULT_TIP : tip;
     }
 
-    /**
-     * 当天是否已出现账号受限。
-     * 出现后当天不再尝试好友浇水、收取好友/PK能量，避免连续的无效请求。
-     */
+    /** 本次执行是否已出现账号受限 */
     private static boolean isForestRestricted() {
-        return Status.hasFlagToday(FOREST_RESTRICT_FLAG);
+        return forestRestricted;
     }
 
-    /**
-     * 账号受限时的拦截日志：当天只在第一条拦截时打详细原因（含服务端给的天数），
-     * 后续拦截静默返回，避免每个请求都刷屏。
-     */
+    /** 账号受限时的拦截日志：同一次执行里每个动作只打一条，避免刷屏 */
     private static void logForestRestrictSkip(String action) {
-        if (Status.hasFlagToday(FOREST_RESTRICT_LOG_FLAG)) {
+        if (!restrictSkipLogged.add(action)) {
             return;
         }
-        Status.flagToday(FOREST_RESTRICT_LOG_FLAG, UserIdMap.getCurrentUid());
         Log.forest("蚂蚁森林🚫" + forestRestrictTip() + "，跳过" + action);
     }
 
-    /**
-     * 从浇水/收取能量的返回文案中识别账号限制，并打上当天标识；
-     * 当天只提示一次。
-     */
+    /** 从浇水/收取能量的返回文案中识别账号限制；本次执行只识别一次 */
     private static synchronized void checkForestRestrict(String resultDesc) {
-        if (resultDesc == null || !resultDesc.contains(FOREST_RESTRICT_NOTICE)) {
+        if (resultDesc == null || !resultDesc.contains(FOREST_RESTRICT_NOTICE) || forestRestricted) {
             return;
         }
-        if (Status.hasFlagToday(FOREST_RESTRICT_FLAG)) {
-            return;
-        }
-        Log.forest("蚂蚁森林🚫" + resultDesc + "，今日不再进行好友浇水和收取好友/PK能量（组队/真爱合种除外）");
-        RuntimeInfo.getInstance().put(FOREST_RESTRICT_TIP_KEY, resultDesc);
-        Status.flagToday(FOREST_RESTRICT_FLAG, UserIdMap.getCurrentUid());
+        forestRestricted = true;
+        forestRestrictTip = resultDesc;
+        Log.forest("蚂蚁森林🚫" + resultDesc + "，本次执行不再进行好友浇水和收取好友/PK能量（组队/真爱合种除外）");
     }
 
     private JSONObject querySelfHome() {
