@@ -602,6 +602,15 @@ public class FileUtil {
         return file;
     }
     
+    /** 小游戏任务表（内置表 + 运行期补充，落盘便于查看与手工修正） */
+    public static File getMiniGameTaskTableFile() {
+        File file = new File(MAIN_DIRECTORY_FILE, "MiniGameTaskTable.txt");
+        if (file.exists() && file.isDirectory()) {
+            file.delete();
+        }
+        return file;
+    }
+
     /** 小游戏任务图标缓存（本项目不做图标，保留路径避免调用方报错） */
     public static File getMiniGameTaskIconMapFile() {
         File file = new File(MAIN_DIRECTORY_FILE, "MiniGameTaskIcon.json");

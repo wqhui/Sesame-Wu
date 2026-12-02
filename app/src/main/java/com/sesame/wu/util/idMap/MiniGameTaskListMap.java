@@ -221,63 +221,9 @@ public class MiniGameTaskListMap {
         return icon == null ? "" : icon;
     }
 
-    /** 从任务所在清单（各 XxxTaskListMap，value 即图标地址）反查任务图标。 */
+    /** 本项目配置页不显示任务图标，这里恒返回空。 */
     private static String resolveIcon(String listTitle, String taskTitle) {
-        if (listTitle == null || taskTitle == null) {
-            return "";
-        }
-        String icon = null;
-        switch (listTitle) {
-            case "AntFarmDoFarmTaskList":
-                icon = AntFarmDoFarmTaskListMap.get(taskTitle);
-                break;
-            case "AntFarmDrawMachineTaskList":
-                icon = AntFarmDrawMachineTaskListMap.get(taskTitle);
-                break;
-            case "AntFarmChickenChefTaskList":
-                icon = AntFarmChickenChefTaskListMap.get(taskTitle);
-                break;
-            case "AntOrchardTaskList":
-                icon = AntOrchardTaskListMap.get(taskTitle);
-                break;
-            case "AntOrchardDrawTaskList":
-                icon = AntOrchardDrawTaskListMap.get(taskTitle);
-                break;
-            case "AntForestVitalityTaskList":
-                icon = AntForestVitalityTaskListMap.get(taskTitle);
-                break;
-            case "AntForestHuntTaskList":
-                icon = AntForestHuntTaskListMap.get(taskTitle);
-                break;
-            case "MonopolyTaskList":
-                icon = MonopolyTaskListMap.get(taskTitle);
-                break;
-            case "AntOceanAntiepTaskList":
-                icon = AntOceanAntiepTaskListMap.get(taskTitle);
-                break;
-            case "AntOceanFishBlackList":
-                icon = AntOceanFishBlackListMap.get(taskTitle);
-                break;
-            case "AntStallTaskList":
-                icon = AntStallTaskListMap.get(taskTitle);
-                break;
-            case "AntDodoTaskList":
-                icon = AntDodoTaskListMap.get(taskTitle);
-                break;
-            case "GoldenBeansTaskList":
-                icon = GoldenBeansTaskListMap.get(taskTitle);
-                break;
-            case "MemberCreditSesameTaskList":
-                icon = MemberCreditSesameTaskListMap.get(taskTitle);
-                break;
-            case "AntSportsTaskList":
-                icon = AntSportsTaskListMap.get(taskTitle);
-                break;
-            case "AntMemberTaskList":
-                icon = AntMemberTaskListMap.get(taskTitle);
-                break;
-        }
-        return false ? icon : "";
+        return "";
     }
 
     public static Map<String, List<String>> getMap() {

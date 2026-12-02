@@ -1575,9 +1575,7 @@ public class AntOcean extends ModelTask {
                             com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
                                     new com.sesame.wu.model.task.antGame.GameTaskExecutor.GameTask(
                                             "AntOceanFishBlackList", taskTitle,
-                                            task.optString("desc", ""),
-                                            task.optString("targetUrl", ""),
-                                            taskStatus)
+                                            "", "", taskStatus)
                                             .bizKey(taskType));
                         } catch (Throwable t) {
                             Log.printStackTrace("摸鱼黑名单任务交执行器失败", t);

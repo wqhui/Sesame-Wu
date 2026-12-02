@@ -450,8 +450,7 @@ public final class GameTaskExecutor {
      * 同一天最多执行 {@code maxGameTaskSubmitPerDay} 次，次日自然重置。
      */
     private static boolean takeSubmitQuota(GameTask task) {
-        Integer limit = BaseModel.getMaxGameTaskSubmitPerDay().getValue();
-        int max = (limit == null) ? 0 : limit;
+        int max = BaseModel.getMaxGameTaskSubmitPerDay();
         if (max <= 0) {
             Log.i("游戏任务⏭️[" + task.name() + "]#每日最大执行次数为0，仅收集不执行");
             return false;
@@ -481,8 +480,7 @@ public final class GameTaskExecutor {
      * 供伪申报使用：先检查、发请求，未被安全验证拦截时再调用 {@link #recordExecuteQuota} 计数。
      */
     public static boolean hasExecuteQuota(String listTitle, String title, String desc) {
-        Integer limit = BaseModel.getMaxGameTaskSubmitPerDay().getValue();
-        int max = (limit == null) ? 0 : limit;
+        int max = BaseModel.getMaxGameTaskSubmitPerDay();
         String name = MiniGameTaskListMap.name(title, desc);
         if (max <= 0) {
             Log.i("游戏任务⏭️[" + name + "]#每日最大执行次数为0，仅收集不执行");

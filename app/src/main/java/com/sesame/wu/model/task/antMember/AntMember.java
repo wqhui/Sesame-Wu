@@ -541,7 +541,12 @@ public class AntMember extends ModelTask {
                                         // 跳转第三方，正常流程做不了，交给链接/小游戏执行器试一次
                                         // （执行器按每日次数上限控制）。中间加一段随机等待，
                                         // 避免连续触发像脚本。
-                                        if (MemberCreditSesameTaskList.getValue().contains(title)) {
+                                        ModelFields memberFields = ConfigV2.getAllModelFields().get("AntMember");
+                                        SelectModelField blacklistField = memberFields == null ? null
+                                                : (SelectModelField) memberFields.get("MemberCreditSesameTaskList");
+                                        if (blacklistField != null
+                                                && blacklistField.getValue() != null
+                                                && blacklistField.getValue().contains(title)) {
                                             TimeUtil.sleep(RandomUtil.nextInt(800, 2001));
                                             try {
                                                 com.sesame.wu.model.task.antGame.GameTaskExecutor.handleGameTask(
