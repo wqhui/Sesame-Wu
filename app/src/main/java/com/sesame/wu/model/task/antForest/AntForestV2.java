@@ -3406,6 +3406,19 @@ public class AntForestV2 extends ModelTask {
     }
 
     /** 能量雨类 */
+    /** 救援队上报后等游戏局额度下发：服务端异步推进，轮询几轮 */
+    private static final long ENERGY_RAIN_GRANT_INTERVAL_MS = 3000L;
+    private static final int ENERGY_RAIN_GRANT_ROUNDS = 3;
+
+    /** 一轮最多开几局：五个来源各一次，余一局防受赠叠加 */
+    private static final int ENERGY_RAIN_MAX_ROUNDS_PER_RUN = 6;
+
+    /** 游戏局结算到的克数，用来判断这一局是不是救援队换来的额度 */
+    private static final int ENERGY_RAIN_BY_GAME = 50;
+
+    /** 救援队上报当日标记：只挡重复上报，不挡把已下发的额度开掉 */
+    private static final String FLAG_ENERGY_RAIN_REPORTED = "EnergyRain::Reported";
+
     private static boolean isEnergyRainVitalityTask(String taskType, String taskTitle) {
         String type = taskType == null ? "" : taskType.toLowerCase();
         return type.contains("energyrain")
@@ -3535,12 +3548,18 @@ public class AntForestV2 extends ModelTask {
         return changed;
     }
 
-    private void startEnergyRain() {
+    /**
+     * 开一局能量雨并结算。
+     *
+     * @return 本局结算到的克数；开局或结算失败返回 -1，调用方据此停止继续开局
+     *         （额度没消耗掉，再问还是同样结果，继续问只会刷无效请求）
+     */
+    private int startEnergyRain() {
         try {
             JSONObject jo = new JSONObject(AntForestRpcCall.startEnergyRain());
-            TimeUtil.sleep(500);
+            TimeUtil.sleep(600 + (long) (Math.random() * 500));
             if (!MessageUtil.checkResultCode(TAG, jo)) {
-                return;
+                return -1;
             }
             String token = jo.optString("token", "");
             // difficultyInfo 链式裸取，缺字段会让整局能量雨结算失败
@@ -3548,32 +3567,58 @@ public class AntForestV2 extends ModelTask {
             JSONArray bubbleEnergyList = difficultyInfo == null ? null : difficultyInfo.optJSONArray("bubbleEnergyList");
             if (bubbleEnergyList == null) {
                 Log.record("能量雨 跳过#缺少字段 difficultyInfo.bubbleEnergyList");
-                return;
+                return -1;
             }
             int sum = 0;
             for (int i = 0; i < bubbleEnergyList.length(); i++) {
                 sum += bubbleEnergyList.getInt(i);
             }
-            if (sum == 50) {
-                Status.flagToday("EnergyRain::PlayGame");
-            }
-            // 结算前等一下：服务端要求能量雨动画放完才算，秒结算是最明显的脚本特征
+            // 结算参数没有点击轨迹，动画时长是唯一能体现「不是机器」的特征，必须随机
             long rainWait = parseRangeMs(energyRainWait == null ? null : energyRainWait.getValue(), 6000, 20000);
             if (rainWait > 0) {
                 Log.i(TAG, "能量雨结算等待 " + rainWait + " 毫秒");
                 TimeUtil.sleep(rainWait);
             }
             jo = new JSONObject(AntForestRpcCall.energyRainSettlement(sum, token));
-            if (MessageUtil.checkResultCode(TAG, jo)) {
-                Toast.show("获得了[" + sum + "g]能量[能量雨]");
-                Log.forest("收能量雨🌧️[" + sum + "g]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
-                totalCollected += sum;
-                Statistics.addData(Statistics.DataType.COLLECTED, sum);
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return -1;
             }
-            TimeUtil.sleep(500);
+            Toast.show("获得了[" + sum + "g]能量[能量雨]");
+            Log.forest("收能量雨🌧️[" + sum + "g]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
+            totalCollected += sum;
+            Statistics.addData(Statistics.DataType.COLLECTED, sum);
+            // 游戏局说明救援队额度已换到，这个标记只能在这里置位
+            if (sum == ENERGY_RAIN_BY_GAME) {
+                Status.flagToday("EnergyRain::PlayGame");
+            }
+            return sum;
         } catch (Throwable th) {
             Log.i(TAG, "startEnergyRain err:");
             Log.printStackTrace(TAG, th);
+        }
+        return -1;
+    }
+
+    /** 开尽当前能量雨额度：{@code canPlayToday} 为真就开一局，直到服务端说没有 */
+    private void drainEnergyRainQuota() {
+        for (int round = 0; round < ENERGY_RAIN_MAX_ROUNDS_PER_RUN; round++) {
+            try {
+                JSONObject jo = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
+                TimeUtil.sleep(600 + (long) (Math.random() * 500));
+                if (!MessageUtil.checkResultCode(TAG, jo) || !jo.optBoolean("canPlayToday", false)) {
+                    return;
+                }
+                if (startEnergyRain() < 0) {
+                    // 开局/结算失败：额度没消耗掉，再问也是同样结果，交给下一轮重试
+                    return;
+                }
+                // 局间留随机间隔：连续开局是最明显的机器节奏
+                TimeUtil.sleep(1000L + (long) (Math.random() * 4000L));
+            } catch (Throwable th) {
+                Log.i(TAG, "drainEnergyRainQuota err:");
+                Log.printStackTrace(TAG, th);
+                return;
+            }
         }
     }
 
@@ -3605,71 +3650,72 @@ public class AntForestV2 extends ModelTask {
         }
     }
 
+    /**
+     * 收集能量雨：先开尽当前额度，再送好友，最后上报救援队等游戏局额度。
+     *
+     * <p>受赠局随时会到，所以每轮都要先复查现有额度，不能因为「今天已经开满」就整体跳过。
+     */
     private void energyRain() {
         try {
-            JSONObject joEnergyRainHome = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
-            TimeUtil.sleep(500);
-            if (MessageUtil.checkResultCode(TAG, joEnergyRainHome)) {
-                if (joEnergyRainHome.optBoolean("canPlayToday", false)) {
-                    startEnergyRain();
-                }
-                if (joEnergyRainHome.optBoolean("canGrantStatus", false)) {
-                    Log.record("有送能量雨的机会");
-                    JSONObject joEnergyRainCanGrantList = new JSONObject(AntForestRpcCall.queryEnergyRainCanGrantList());
-                    TimeUtil.sleep(500);
-                    JSONArray grantInfos = joEnergyRainCanGrantList.optJSONArray("grantInfos");
-                    if (grantInfos == null) {
-                        return;
-                    }
-                    Set<String> set = giveEnergyRainList.getValue();
-                    String userId;
-                    boolean granted = false;
-                    for (int j = 0; j < grantInfos.length(); j++) {
-                        JSONObject grantInfo = grantInfos.optJSONObject(j);
-                        if (grantInfo == null) {
-                            continue;
-                        }
-                        if (grantInfo.optBoolean("canGrantedStatus", false)) {
-                            userId = grantInfo.optString("userId", "");
-                            // 缺 userId 时送礼接口只会失败，跳过该条（M 同款处理）
-                            if (userId.isEmpty()) {
-                                continue;
-                            }
-                            if (set.contains(userId)) {
-                                JSONObject joEnergyRainChance = new JSONObject(AntForestRpcCall.grantEnergyRainChance(userId));
-                                TimeUtil.sleep(500);
-                                Log.record("尝试送能量雨给【" + UserIdMap.getMaskName(userId) + "】");
-                                granted = true;
-                                // 20230724能量雨调整为列表中没有可赠送的好友则不赠送
-                                if (MessageUtil.checkResultCode(TAG, joEnergyRainChance)) {
-                                    Log.forest("送能量雨🌧️[" + UserIdMap.getMaskName(userId) + "]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
-                                    startEnergyRain();
-                                }
-                                break;
-                            }
-                        }
-                    }
-                    if (!granted) {
-                        Log.record("没有可以送的用户");
-                    }
-                }
-                boolean canPlayGame = joEnergyRainHome.optBoolean("canPlayGame", false);
+            // 1. 先把当前额度开掉（含受赠局、跨轮才生效的送出局）
+            drainEnergyRainQuota();
 
-                if (canPlayGame) {
-                    // 检查今日是否需要执行
-                    if (!Status.hasFlagToday("EnergyRain::PlayGame")) {
-                        Log.record("是否可以能量雨游戏: " + canPlayGame);
-                        // 检查并处理游戏任务
-                        checkAndDoEndGameTask();
-                        TimeUtil.sleep(4000);
+            // 2. 赠送：送出后自己也会得一次，额度同样看 canPlayToday
+            JSONObject joEnergyRainHome = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
+            TimeUtil.sleep(600 + (long) (Math.random() * 500));
+            if (MessageUtil.checkResultCode(TAG, joEnergyRainHome)
+                    && joEnergyRainHome.optBoolean("canGrantStatus", false)) {
+                Log.record("有送能量雨的机会");
+                JSONObject joGrantList = new JSONObject(AntForestRpcCall.queryEnergyRainCanGrantList());
+                TimeUtil.sleep(600 + (long) (Math.random() * 500));
+                JSONArray grantInfos = joGrantList.optJSONArray("grantInfos");
+                Set<String> set = giveEnergyRainList.getValue();
+                boolean granted = false;
+                for (int j = 0; grantInfos != null && j < grantInfos.length(); j++) {
+                    JSONObject grantInfo = grantInfos.optJSONObject(j);
+                    if (grantInfo == null || !grantInfo.optBoolean("canGrantedStatus", false)) {
+                        continue;
                     }
+                    String userId = grantInfo.optString("userId", "");
+                    // 缺 userId 时送礼接口只会失败，跳过该条
+                    if (userId.isEmpty() || !set.contains(userId)) {
+                        continue;
+                    }
+                    JSONObject joChance = new JSONObject(AntForestRpcCall.grantEnergyRainChance(userId));
+                    TimeUtil.sleep(600 + (long) (Math.random() * 500));
+                    granted = true;
+                    // 列表里没有可赠送的好友时不赠送
+                    if (MessageUtil.checkResultCode(TAG, joChance)) {
+                        Log.forest("送能量雨🌧️[" + UserIdMap.getMaskName(userId) + "]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
+                        // 送出换来的额度可能延迟生效，能开就开
+                        drainEnergyRainQuota();
+                    }
+                    break;
+                }
+                if (!granted) {
+                    Log.record("没有可以送的用户");
                 }
             }
-            joEnergyRainHome = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
-            TimeUtil.sleep(500);
-            if (MessageUtil.checkResultCode(TAG, joEnergyRainHome) && joEnergyRainHome.optBoolean("canPlayToday", false)) {
-                startEnergyRain();
+
+            // 3. 游戏局：今天已换到过就收工
+            if (Status.hasFlagToday("EnergyRain::PlayGame")) {
+                return;
             }
+            // 每日标记只挡重复上报，不挡「把已下发的额度开掉」
+            if (!Status.hasFlagToday(FLAG_ENERGY_RAIN_REPORTED)) {
+                checkAndDoEndGameTask();
+                TimeUtil.sleep(4000);
+            }
+            // 额度异步下发，轮询等它出现；没等到也不打标记，下一轮再来
+            for (int round = 0; round < ENERGY_RAIN_GRANT_ROUNDS; round++) {
+                JSONObject jo = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
+                if (MessageUtil.checkResultCode(TAG, jo) && jo.optBoolean("canPlayToday", false)) {
+                    drainEnergyRainQuota();
+                    return;
+                }
+                TimeUtil.sleep(ENERGY_RAIN_GRANT_INTERVAL_MS);
+            }
+            Log.record("能量雨🌧️游戏局额度未下发#下次运行重试");
         } catch (Throwable th) {
             Log.i(TAG, "energyRain err:");
             Log.printStackTrace(TAG, th);
