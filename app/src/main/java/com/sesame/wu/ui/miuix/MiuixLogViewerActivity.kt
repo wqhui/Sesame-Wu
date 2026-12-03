@@ -314,11 +314,25 @@ fun LogScreen(activity: MiuixLogViewerActivity, logType: LogType) {
                         if (!showSearch) searchText = ""
                     },
                     onExport = {
-                        val exported = FileUtil.exportFile(file)
-                        if (exported != null) {
-                            ToastUtil.show(context, "已导出: " + exported.path)
+                        // 正在筛选就只导命中的行，否则导完整文件
+                        if (showSearch && searchText.isNotBlank()) {
+                            if (pager.searching) {
+                                ToastUtil.show(context, "正在筛选，稍后再导出")
+                            } else {
+                                val filtered = pager.exportSearchResults(searchText)
+                                if (filtered != null) {
+                                    ToastUtil.show(context, "已导出筛选结果: " + filtered.path)
+                                } else {
+                                    ToastUtil.show(context, "当前筛选没有可导出的内容")
+                                }
+                            }
                         } else {
-                            ToastUtil.show(context, "导出失败")
+                            val exported = FileUtil.exportFile(file)
+                            if (exported != null) {
+                                ToastUtil.show(context, "已导出全部: " + exported.path)
+                            } else {
+                                ToastUtil.show(context, "导出失败")
+                            }
                         }
                     },
                     onClear = {
@@ -877,6 +891,36 @@ private class LogPager(private val file: File) {
         }
     }
 
+    /**
+     * 把当前筛选命中的行导出成一份新文件。
+     *
+     * <p>没在筛选状态或没有命中时返回 null，调用方据此退回「导出全部」。
+     * 导出的是命中行的原文，不含页面上的截断，便于直接拿去排查。
+     */
+    fun exportSearchResults(keyword: String): File? {
+        val hits = searchResults ?: return null
+        if (hits.isEmpty()) return null
+        // 先用局部 val 拼内容，避免可空变量在 lambda 里无法智能转换
+        val temp = File(file.parentFile, file.nameWithoutExtension + "-" + safeNamePart(keyword) + ".log")
+        try {
+            RandomAccessFile(file, "r").use { raf ->
+                temp.bufferedWriter().use { writer ->
+                    for (ref in hits) {
+                        val body = readRawText(raf, ref)
+                        writer.write(body)
+                        if (!body.endsWith("\n")) writer.newLine()
+                    }
+                }
+            }
+            return FileUtil.exportFile(temp)
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            return null
+        } finally {
+            temp.delete()
+        }
+    }
+
     /** 退出搜索模式（清空关键词与命中结果） */
     fun clearSearch() {
         searchToken++
@@ -1148,6 +1192,16 @@ private fun readEntry(file: File, ref: LogEntryRef): LogEntry =
  * 读一条日志的原始文本（搜索用）：不做逐行截断，保证超过 16KB 的关键词也能命中。
  * 仍然只读 [MAX_ENTRY_BYTES]，避免一条巨型日志把搜索拖垮。
  */
+/**
+ * 把关键词处理成文件名片段：去掉路径分隔符等非法字符，并限制长度，
+ * 避免关键词过长或带斜杠导致文件建不出来。
+ */
+private fun safeNamePart(keyword: String): String {
+    val cleaned = keyword.filterNot { it in "\\/:*?\"<>|\r\n\t" }.trim()
+    if (cleaned.isEmpty()) return "筛选"
+    return if (cleaned.length <= 10) cleaned else cleaned.take(10)
+}
+
 private fun readRawText(raf: RandomAccessFile, ref: LogEntryRef): String {
     val size = (ref.end - ref.start).coerceAtMost(MAX_ENTRY_BYTES.toLong()).toInt()
     if (size <= 0) return ""
