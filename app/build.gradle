@@ -67,10 +67,6 @@ android {
             dimension "default"
             ext.applicationType = "Normal"
         }
-        compatible {
-            dimension "default"
-            ext.applicationType = "Compatible"
-        }
         legacy {
             dimension "default"
             ext.applicationType = "Legacy"
@@ -87,12 +83,8 @@ android {
         }
     }
     sourceSets {
-        // 现代版（libxposed API 102）：normal / compatible 共享同一份 modern 代码与 Xposed 元数据
+        // 现代版（libxposed API 102）：normal 使用 modern 代码与 Xposed 元数据
         normal {
-            java.srcDirs += ['src/modern/java']
-            resources.srcDirs += ['src/modernResources']
-        }
-        compatible {
             java.srcDirs += ['src/modern/java']
             resources.srcDirs += ['src/modernResources']
         }
@@ -115,7 +107,7 @@ android {
 androidComponents {
     onVariants(selector().withBuildType('release')) { variant ->
         variant.outputs.each { output ->
-            def appType = variant.name.startsWith('legacy') ? 'Legacy' : variant.name.startsWith('compatible') ? 'Compatible' : 'Normal'
+            def appType = variant.name.startsWith('legacy') ? 'Legacy' : 'Normal'
             output.outputFileName.set("Sesame-Wu-${appType}-${project.appVersion}.apk")
         }
     }
@@ -128,11 +120,9 @@ dependencies {
     implementation 'com.elvishew:xlog:1.11.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
-    // libxposed API 102 现代模块依赖：仅 normal / compatible 使用（legacy 严禁携带 libxposed 类）
+    // libxposed API 102 现代模块依赖：仅 normal 使用（legacy 严禁携带 libxposed 类）
     normalImplementation 'io.github.libxposed:service:102.0.0'
-    compatibleImplementation 'io.github.libxposed:service:102.0.0'
     normalCompileOnly 'io.github.libxposed:api:102.0.0'
-    compatibleCompileOnly 'io.github.libxposed:api:102.0.0'
 
     // 传统 Xposed API ≤93：仅 legacy 使用，compileOnly 由 libs/api-82.jar 提供
     legacyCompileOnly files('libs/api-82.jar')
@@ -141,11 +131,8 @@ dependencies {
     normalImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.18.2'
     normalImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: '2.18.2'
 
-    compatibleImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.13.5'
-    compatibleImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.13.5'
-    compatibleImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: '2.13.5'
 
-    // legacy 与 compatible 同为旧版 Jackson：main 源集(MiuixMainActivity hitokoto JSON)需各 flavor 提供
+    // legacy 为旧版 Jackson：main 源集(MiuixMainActivity hitokoto JSON)需各 flavor 提供
     legacyImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.13.5'
     legacyImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.13.5'
     legacyImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: '2.13.5'
