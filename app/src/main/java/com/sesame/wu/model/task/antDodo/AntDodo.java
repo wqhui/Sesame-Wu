@@ -7,6 +7,7 @@ import com.sesame.wu.data.ConfigV2;
 import com.sesame.wu.data.ModelFields;
 import com.sesame.wu.data.ModelGroup;
 import com.sesame.wu.data.modelFieldExt.BooleanModelField;
+import com.sesame.wu.data.modelFieldExt.StringModelField;
 import com.sesame.wu.data.modelFieldExt.ChoiceModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.data.task.ModelTask;
@@ -51,6 +52,8 @@ public class AntDodo extends ModelTask {
     }
 
     private BooleanModelField dodoTaskList;
+    /** 物种任务的生效时间段，空表示不限 */
+    private StringModelField dodoTaskListTimeRange;
     private BooleanModelField AutoAntDodoTaskList;
     private SelectModelField AntDodoTaskList;
     private BooleanModelField useProp;
@@ -75,6 +78,7 @@ public class AntDodo extends ModelTask {
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
+        modelFields.addField(dodoTaskListTimeRange = new StringModelField("dodoTaskListTimeRange", "物种任务 | 生效时间(HHmm-HHmm，空为不限)", ""));
         modelFields.addField(dodoTaskList = new BooleanModelField("dodoTaskList", "物种任务", false));
         modelFields.addField(AutoAntDodoTaskList = new BooleanModelField("AutoAntDodoTaskList", "物种任务 | 自动黑白名单", true));
         modelFields.addField(AntDodoTaskList = new SelectModelField("AntDodoTaskList", "物种任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntDodoTaskList::getList));
@@ -123,7 +127,7 @@ public class AntDodo extends ModelTask {
             }
 
             collect();
-            if (dodoTaskList.getValue()) {
+            if (dodoTaskList.getValue() && TimeUtil.isInTimeWindow(dodoTaskListTimeRange.getValue())) {
                 taskList();
             }
             if (useProp.getValue()) {

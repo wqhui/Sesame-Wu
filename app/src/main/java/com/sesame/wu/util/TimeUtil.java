@@ -28,6 +28,61 @@ public class TimeUtil {
         return false;
     }
 
+    /**
+     * 是否在「生效时间段」内。
+     *
+     * <p>格式 {@code HHmm-HHmm}，结束时间写 {@code 2400} 表示当天结束。
+     * 配置为空表示不限；格式不合法或起止写反（不支持跨零点）也按不限处理，
+     * 避免用户配错之后任务彻底不动、还找不到原因。
+     */
+    public static boolean isInTimeWindow(String cfg) {
+        if (cfg == null) {
+            return true;
+        }
+        String text = cfg.trim();
+        if (text.isEmpty()) {
+            return true;
+        }
+        String[] parts = text.split("-");
+        if (parts.length != 2) {
+            return true;
+        }
+        int start = parseHhmm(parts[0], false);
+        int end = parseHhmm(parts[1], true);
+        if (start < 0 || end < 0 || start >= end) {
+            return true;
+        }
+        Calendar calendar = Calendar.getInstance();
+        int nowMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE);
+        return nowMinutes >= start && nowMinutes < end;
+    }
+
+    /** 4 位 {@code HHmm} → 当日分钟；后者允许 {@code 2400} 表示 1440 */
+    private static int parseHhmm(String text, boolean allow2400) {
+        if (text == null) {
+            return -1;
+        }
+        String value = text.trim();
+        if (value.length() != 4) {
+            return -1;
+        }
+        int hh;
+        int mm;
+        try {
+            hh = Integer.parseInt(value.substring(0, 2));
+            mm = Integer.parseInt(value.substring(2, 4));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+        if (allow2400 && hh == 24 && mm == 0) {
+            return 24 * 60;
+        }
+        if (hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+            return -1;
+        }
+        return hh * 60 + mm;
+    }
+
     public static Boolean checkInTimeRange(Long timeMillis, String timeRange) {
         try {
             String[] timeRangeArray = timeRange.split("-");

@@ -246,6 +246,10 @@ public class AntForestV2 extends ModelTask {
     private IntegerModelField returnWater18;
     private IntegerModelField returnWater10;
     private BooleanModelField receiveForestTaskAward;
+    /** 森林任务的生效时间段，空表示不限 */
+    private StringModelField forestTaskTimeRange;
+    /** 森林寻宝的生效时间段，空表示不限 */
+    private StringModelField forestHuntTimeRange;
 
     private BooleanModelField AutoAntForestVitalityTaskList;
     private SelectModelField AntForestVitalityTaskList;
@@ -391,6 +395,8 @@ public class AntForestV2 extends ModelTask {
         modelFields.addField(partnerteamWaterNum = new IntegerModelField("partnerteamWaterNum", "组队合种浇水" + "(g)", 10, 10, 5000));
         modelFields.addField(loveteamWater = new BooleanModelField("loveteamWater", "真爱合种浇水", false));
         modelFields.addField(loveteamWaterNum = new IntegerModelField("loveteamWaterNum", "真爱合种浇水" + "(g)", 20, 20, 10000));
+        modelFields.addField(forestTaskTimeRange = new StringModelField("forestTaskTimeRange", "森林任务 | 生效时间(HHmm-HHmm，空为不限)", ""));
+        modelFields.addField(forestHuntTimeRange = new StringModelField("forestHuntTimeRange", "森林寻宝/抽抽乐 | 生效时间(HHmm-HHmm，空为不限)", ""));
         modelFields.addField(ForestHunt = new BooleanModelField("ForestHunt", "森林寻宝", false));
         modelFields.addField(AutoAntForestHuntTaskList = new BooleanModelField("AutoAntForestHuntTaskList", "抽抽乐任务 | 自动黑白名单", true));
         modelFields.addField(AntForestHuntTaskList = new SelectModelField("AntForestHuntTaskList", "抽抽乐任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntForestHuntTaskList::getList));
@@ -521,7 +527,8 @@ public class AntForestV2 extends ModelTask {
                 continuousUseCardOptions();
             }
 
-            if (!TaskCommon.IS_ENERGY_TIME && receiveForestTaskAward.getValue()) {
+            if (!TaskCommon.IS_ENERGY_TIME && receiveForestTaskAward.getValue()
+                    && TimeUtil.isInTimeWindow(forestTaskTimeRange.getValue())) {
                 vantiepSign();
             }
 
@@ -725,8 +732,10 @@ public class AntForestV2 extends ModelTask {
                 }
 
                 // 森林寻宝
-                if (!TaskCommon.IS_ENERGY_TIME && ForestHunt.getValue()) {
+                if (!TaskCommon.IS_ENERGY_TIME && ForestHunt.getValue()
+                        && TimeUtil.isInTimeWindow(forestHuntTimeRange.getValue())) {
                     ForestChouChouLe forestChouChouLe = new ForestChouChouLe();
+                    // 寻宝与抽抽乐是同一个入口，共用上面那道时间窗
                     forestChouChouLe.chouChouLe(ForestHuntDraw.getValue(), ForestHuntHelp.getValue(), ForestHuntHelpList.getValue(), NORMALForestHuntHelp.getValue(), ACTIVITYForestHuntHelp.getValue(), AntForestHuntTaskList.getValue());
                 }
 
@@ -734,7 +743,8 @@ public class AntForestV2 extends ModelTask {
                     popupTask();
                 }
 
-                if (!TaskCommon.IS_ENERGY_TIME && receiveForestTaskAward.getValue()) {
+                if (!TaskCommon.IS_ENERGY_TIME && receiveForestTaskAward.getValue()
+                        && TimeUtil.isInTimeWindow(forestTaskTimeRange.getValue())) {
                     queryCommonSign();
                     queryTaskList();
                 }

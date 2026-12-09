@@ -9,6 +9,7 @@ import com.sesame.wu.data.ModelGroup;
 import com.sesame.wu.data.modelFieldExt.BooleanModelField;
 import com.sesame.wu.data.modelFieldExt.ChoiceModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
+import com.sesame.wu.data.modelFieldExt.StringModelField;
 import com.sesame.wu.data.task.ModelTask;
 import com.sesame.wu.data.task.TaskAttemptPolicy;
 import com.sesame.wu.data.task.TaskAttemptPolicy.Outcome;
@@ -64,6 +65,8 @@ public class AntOcean extends ModelTask {
     }
 
     private BooleanModelField queryTaskList;
+    /** 海洋任务的生效时间段，空表示不限 */
+    private StringModelField queryTaskListTimeRange;
     private BooleanModelField AutoAntOceanAntiepTaskList;
 
     /**
@@ -80,6 +83,8 @@ public class AntOcean extends ModelTask {
     private BooleanModelField useUniversalPiece;
     private BooleanModelField replica;
     private BooleanModelField antfishEnable;  // 开启摸鱼功能
+    /** 摸鱼任务的生效时间段，空表示不限 */
+    private StringModelField antfishTimeRange;
     private BooleanModelField antfishAutoTask;  // 自动完成任务获得次数
 
 
@@ -94,6 +99,8 @@ public class AntOcean extends ModelTask {
         modelFields.addField(exchangeUniversalPiece = new BooleanModelField("exchangeUniversalPiece", "万能拼图 | 制作", false));
         modelFields.addField(useUniversalPiece = new BooleanModelField("useUniversalPiece", "万能拼图 | 使用", false));
         modelFields.addField(replica = new BooleanModelField("replica", "潘多拉海域", false));
+        modelFields.addField(queryTaskListTimeRange = new StringModelField("queryTaskListTimeRange", "海洋任务 | 生效时间(HHmm-HHmm，空为不限)", ""));
+        modelFields.addField(antfishTimeRange = new StringModelField("antfishTimeRange", "海洋摸鱼 | 生效时间(HHmm-HHmm，空为不限)", ""));
         modelFields.addField(antfishEnable = new BooleanModelField("antfishEnable", "海洋摸鱼 | 开启摸鱼", false));
         modelFields.addField(antfishAutoTask = new BooleanModelField("antfishAutoTask", "海洋摸鱼 | 摸鱼任务", false));
         modelFields.addField(AutoAntOceanFishBlackList = new BooleanModelField("AutoAntOceanFishBlackList", "海洋摸鱼 | 自动黑名单", true));
@@ -132,7 +139,7 @@ public class AntOcean extends ModelTask {
 
             queryHomePage();
 
-            if (queryTaskList.getValue()) {
+            if (queryTaskList.getValue() && TimeUtil.isInTimeWindow(queryTaskListTimeRange.getValue())) {
                 queryTaskList();
             }
             if (cleanOceanType.getValue() != CleanOceanType.NONE) {
@@ -156,7 +163,8 @@ public class AntOcean extends ModelTask {
             autocleanOcean(UserIdMap.getCurrentUid());
 
             // 神秘海洋（摸鱼）功能：只收能量时间不做
-            if (!TaskCommon.IS_ENERGY_TIME && antfishEnable.getValue()) {
+            if (!TaskCommon.IS_ENERGY_TIME && antfishEnable.getValue()
+                    && TimeUtil.isInTimeWindow(antfishTimeRange.getValue())) {
                 antfishRun();
             }
 
