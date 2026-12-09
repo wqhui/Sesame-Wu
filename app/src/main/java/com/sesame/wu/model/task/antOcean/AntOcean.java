@@ -1408,6 +1408,8 @@ public class AntOcean extends ModelTask {
                 String fishLevelName = "";
                 String fishInteractStatus= "";
                 String nickName = "";
+                // 鱼主人（被谁困住的），解救日志要写清楚来源
+                String captorName = "";
                 int touchEnergy = 0;
                 int touchTotal = 0;
                 int remainTouchChance = 0;
@@ -1448,13 +1450,16 @@ public class AntOcean extends ModelTask {
                         fishInteractStatus = interactVO.optString("fishInteractStatus", "");
                         remainTouchChance = interactVO.optInt("remainTouchChance", 0);
                         
-                        // 解析鱼主人信息
+                        // 解析鱼主人信息：解救日志要写清楚是从谁手上解救的
                         JSONObject owner = interactVO.optJSONObject("owner");
                         if (owner != null) {
                             String ownerNickName = owner.optString("nickName", "");
                             String ownerUserId = owner.optString("userId", "");
                             if (!ownerNickName.isEmpty()) {
+                                captorName = ownerNickName;
                                 Log.record("海洋摸鱼🐟当前鱼状态["+ fishInteractStatus +"]主人[" + ownerNickName + "](" + ownerUserId + ")");
+                            } else if (!ownerUserId.isEmpty()) {
+                                captorName = ownerUserId;
                             }
                         }
                     }
@@ -1462,7 +1467,7 @@ public class AntOcean extends ModelTask {
                 Log.record("海洋摸鱼🐟当前赛季[" + seasonTitle + "](" + seasonId + ")项目[" + projectName + "](" + region + ")用户[" + nickName + "]鱼状态["+ fishInteractStatus +"]等级[" + fishLevelName + "]可摸鱼"+remainTouchChance+"累计摸" + touchTotal + "累计获得能量" + touchEnergy + "g(总"+energy+"g)");
                 //鱼被困了，解救鱼
                 if("CAPTURED".equals(fishInteractStatus)){
-                    rescueFish();
+                    rescueFish(captorName);
                 }
             }
         } catch (Throwable t) {
@@ -1507,7 +1512,7 @@ public class AntOcean extends ModelTask {
     }
 
     //解救鱼
-    private boolean rescueFish() {
+    private boolean rescueFish(String captorName) {
         try {
             String result = AntOceanRpcCall.rescueFish();
             JSONObject jo = new JSONObject(result);
@@ -1521,8 +1526,9 @@ public class AntOcean extends ModelTask {
                         int remainChance = interactVO.optInt("remainTouchChance", 0);
                         int touchTotal = interactVO.optInt("touchTotal", 0);
                         
-                        Log.forest("摸鱼解救🐟解救成功[" + fishInteractStatus + "]可摸鱼次数" + remainChance + "累计摸鱼" + touchTotal);
-                        Toast.show("摸鱼解救🐟解救成功[" + fishInteractStatus + "]");
+                        String fromDesc = (captorName == null || captorName.trim().isEmpty()) ? "" : "从[" + captorName + "]";
+                        Log.forest("摸鱼解救🐟" + fromDesc + "解救成功[" + fishInteractStatus + "]可摸鱼次数" + remainChance + "累计摸鱼" + touchTotal);
+                        Toast.show("摸鱼解救🐟" + fromDesc + "解救成功[" + fishInteractStatus + "]");
                     } else {
                         Log.forest("摸鱼任务🐟解救成功");
                     }

@@ -141,11 +141,31 @@ public class Log {
         i(tag + ", " + s);
     }
 
+    /** 明显是失败/异常的关键词：命中时同时写进错误日志，省得排查时只翻运行日志 */
+    private static final String[] ERROR_HINTS = {"失败", "出错", "异常", "error", "Error", "ERROR"};
+
     public static void record(String str) {
+        if (str == null) {
+            return;
+        }
+        // 带失败字样的记录再写一份到错误日志：这类才是排查时真正要找的
+        if (looksLikeError(str)
+                && com.sesame.wu.data.AppConfig.INSTANCE.getEnableViewErrorLog()) {
+            errorLogger.i(withAccount("❌ " + str));
+        }
         // 记录日志(record)已停用,只按「查看运行日志」开关写入运行日志
         if (com.sesame.wu.data.AppConfig.INSTANCE.getEnableViewRuntimeLog()) {
             runtimeLogger.i(withAccount(str));
         }
+    }
+
+    private static boolean looksLikeError(String str) {
+        for (String hint : ERROR_HINTS) {
+            if (str.contains(hint)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void system(String tag, String s) {
