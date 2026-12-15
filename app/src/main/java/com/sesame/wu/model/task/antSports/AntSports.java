@@ -191,7 +191,7 @@ public class AntSports extends ModelTask {
         syncStepMax.setDescription("当前步数达到此值就停");
         // 时分范围：整点字段只能填 0~23，「23:30 之后不要补」这类需求表达不了。
         // 默认值与旧的两个整点字段（0 点 ~ 23 点）语义一致，升级后行为不变。
-        modelFields.addField(syncStepTimeRange = new StringModelField("syncStepTimeRange", "步数补偿 | 时间范围(HHmm-HHmm)", DEFAULT_SYNC_STEP_TIME_RANGE));
+        modelFields.addField(syncStepTimeRange = new StringModelField("syncStepTimeRange", "步数补偿 | 时间范围", DEFAULT_SYNC_STEP_TIME_RANGE));
         syncStepTimeRange.setDescription("在此时段内补，跨零点写 2300-0100");
         // 旧字段保留不删：老用户的配置里就存着它们，直接删掉会让「最早/最晚」瞬间回到默认值，
         // 表现为「升级后补步数时间窗口莫名变大」——行为突变比留两个废弃项更难排查。

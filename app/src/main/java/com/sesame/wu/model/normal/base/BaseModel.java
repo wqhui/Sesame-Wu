@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 
 import com.sesame.wu.data.modelFieldExt.SelectAndCountModelField;
+import com.sesame.wu.data.modelFieldExt.StringModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.entity.AlipayAntMemberAdTaskList;
 import com.sesame.wu.entity.AlipayAntMemberTaskList;
@@ -71,14 +72,40 @@ public class BaseModel extends Model {
      * 全局请求间隔下限（毫秒）。配置改了立即生效：限流器每次取值都读这里。
      */
     public static Integer getGlobalRpcIntervalMin() {
-        return globalRpcIntervalMin.getValue();
+        return parseIntervalRange()[0];
     }
 
     /**
      * 全局请求间隔上限（毫秒）。
      */
     public static Integer getGlobalRpcIntervalMax() {
-        return globalRpcIntervalMax.getValue();
+        return parseIntervalRange()[1];
+    }
+
+    /**
+     * 解析「最小-最大」形式的毫秒范围。
+     * 格式不对就退回默认 100~300，避免用户写错导致完全不等待或等到超时。
+     */
+    private static int[] parseIntervalRange() {
+        String text = globalRpcInterval.getValue();
+        if (text != null) {
+            String[] parts = text.trim().split("-");
+            if (parts.length == 2) {
+                try {
+                    int min = Math.max(0, Integer.parseInt(parts[0].trim()));
+                    int max = Math.max(0, Integer.parseInt(parts[1].trim()));
+                    if (max < min) {
+                        int t = min;
+                        min = max;
+                        max = t;
+                    }
+                    return new int[]{min, max};
+                } catch (NumberFormatException ignored) {
+                    // 落到下面的默认值
+                }
+            }
+        }
+        return new int[]{100, 300};
     }
 
     public static BooleanModelField getRecordLog() {
@@ -88,10 +115,9 @@ public class BaseModel extends Model {
     @Getter
     private static final BooleanModelField showToast = new BooleanModelField("showToast", "气泡提示", true);
     //public static final BooleanModelField closeCaptchaDialogVPN = new BooleanModelField("closeCaptchaDialogVPN", "关闭请检查是否使用了代理软件或VPN", false);
-    /** 全局请求间隔下限（毫秒）：两个未单独注册限流的 RPC 之间至少隔这么久。 */
-    private static final IntegerModelField globalRpcIntervalMin = new IntegerModelField("globalRpcIntervalMin", "全局请求间隔 | 最小(毫秒)", 100, 0, 2000);
-    /** 全局请求间隔上限（毫秒）：每次实际间隔在 [最小, 最大] 内随机。 */
-    private static final IntegerModelField globalRpcIntervalMax = new IntegerModelField("globalRpcIntervalMax", "全局请求间隔 | 最大(毫秒)", 300, 0, 2000);
+    /** 全局请求间隔范围（毫秒）：两个未单独注册限流的 RPC 之间在这个区间内随机等待。 */
+    private static final StringModelField globalRpcInterval =
+            new StringModelField("globalRpcInterval", "全局请求间隔(范围)", "100-300");
 
     @Getter
     private static final IntegerModelField toastOffsetY = new IntegerModelField("toastOffsetY", "气泡纵向偏移", 0);
@@ -157,8 +183,8 @@ public class BaseModel extends Model {
         modelFields.addField(toastOffsetY);
         modelFields.addField(maxGameTaskSubmitPerDay);
         modelFields.addField(miniGameTaskDisallowList);
-        modelFields.addField(globalRpcIntervalMin);
-        modelFields.addField(globalRpcIntervalMax);
+        modelFields.addField(globalRpcInterval);
+
         return modelFields;
     }
     

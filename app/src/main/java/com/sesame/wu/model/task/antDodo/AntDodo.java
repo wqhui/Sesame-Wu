@@ -78,7 +78,7 @@ public class AntDodo extends ModelTask {
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
-        modelFields.addField(dodoTaskListTimeRange = new StringModelField("dodoTaskListTimeRange", "物种任务 | 生效时间(HHmm-HHmm，空为不限)", ""));
+        modelFields.addField(dodoTaskListTimeRange = new StringModelField("dodoTaskListTimeRange", "物种任务 | 生效时间(范围)", "0000-2400"));
         modelFields.addField(dodoTaskList = new BooleanModelField("dodoTaskList", "物种任务", false));
         modelFields.addField(AutoAntDodoTaskList = new BooleanModelField("AutoAntDodoTaskList", "物种任务 | 自动黑白名单", true));
         modelFields.addField(AntDodoTaskList = new SelectModelField("AntDodoTaskList", "物种任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntDodoTaskList::getList));

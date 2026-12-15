@@ -374,14 +374,14 @@ public class AntForestV2 extends ModelTask {
         modelFields.addField(collectProp = new BooleanModelField("collectProp", "收集道具", false));
         modelFields.addField(whoYouWantToGiveTo = new SelectModelField("whoYouWantToGiveTo", "赠送道具好友列表", new LinkedHashSet<>(), AlipayUser::getList, "会赠送所有可送道具都给已选择的好友"));
         modelFields.addField(energyRain = new BooleanModelField("energyRain", "收集能量雨", false));
-        modelFields.addField(energyRainWait = new StringModelField("energyRainWait", "能量雨 | 结算等待(毫秒，如 6000-20000)", "6000-20000"));
+        modelFields.addField(energyRainWait = new StringModelField("energyRainWait", "能量雨 | 结算等待(范围)", "6000-20000"));
         modelFields.addField(giveEnergyRainList = new SelectModelField("giveEnergyRainList", "赠送能量雨好友列表", new LinkedHashSet<>(), AlipayUser::getList));
         modelFields.addField(useEnergyRainLimit = new BooleanModelField("useEnergyRainLimit", "兑换使用限时能量雨卡", false));
         modelFields.addField(receiveForestTaskAward = new BooleanModelField("receiveForestTaskAward", "森林任务", false));
         modelFields.addField(AutoAntForestVitalityTaskList = new BooleanModelField("AutoAntForestVitalityTaskList", "活力值 | 自动黑白名单", true));
         modelFields.addField(AntForestVitalityTaskList = new SelectModelField("AntForestVitalityTaskList", "活力值 | 黑名单列表", new LinkedHashSet<>(), AlipayAntForestVitalityTaskList::getList));
         modelFields.addField(collectGiftBox = new BooleanModelField("collectGiftBox", "领取礼盒", false));
-        modelFields.addField(greenBehaviorStay = new StringModelField("greenBehaviorStay", "绿色行为 | 浏览间隔(毫秒，如 30000-35000)", "30000-35000"));
+        modelFields.addField(greenBehaviorStay = new StringModelField("greenBehaviorStay", "绿色行为 | 浏览间隔(范围)", "30000-35000"));
         modelFields.addField(medicalHealth = new BooleanModelField("medicalHealth", "医疗健康", false));
         modelFields.addField(greenLife = new BooleanModelField("greenLife", "森林集市", false));
         modelFields.addField(marketBrowseTask = new BooleanModelField("marketBrowseTask", "绿植浏览", false));
@@ -395,8 +395,8 @@ public class AntForestV2 extends ModelTask {
         modelFields.addField(partnerteamWaterNum = new IntegerModelField("partnerteamWaterNum", "组队合种浇水" + "(g)", 10, 10, 5000));
         modelFields.addField(loveteamWater = new BooleanModelField("loveteamWater", "真爱合种浇水", false));
         modelFields.addField(loveteamWaterNum = new IntegerModelField("loveteamWaterNum", "真爱合种浇水" + "(g)", 20, 20, 10000));
-        modelFields.addField(forestTaskTimeRange = new StringModelField("forestTaskTimeRange", "森林任务 | 生效时间(HHmm-HHmm，空为不限)", ""));
-        modelFields.addField(forestHuntTimeRange = new StringModelField("forestHuntTimeRange", "森林寻宝/抽抽乐 | 生效时间(HHmm-HHmm，空为不限)", ""));
+        modelFields.addField(forestTaskTimeRange = new StringModelField("forestTaskTimeRange", "森林任务 | 生效时间(范围)", "0000-2400"));
+        modelFields.addField(forestHuntTimeRange = new StringModelField("forestHuntTimeRange", "森林寻宝 | 生效时间(范围)", "0000-2400"));
         modelFields.addField(ForestHunt = new BooleanModelField("ForestHunt", "森林寻宝", false));
         modelFields.addField(AutoAntForestHuntTaskList = new BooleanModelField("AutoAntForestHuntTaskList", "抽抽乐任务 | 自动黑白名单", true));
         modelFields.addField(AntForestHuntTaskList = new SelectModelField("AntForestHuntTaskList", "抽抽乐任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntForestHuntTaskList::getList));
