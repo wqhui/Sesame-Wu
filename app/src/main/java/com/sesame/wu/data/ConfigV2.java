@@ -219,13 +219,12 @@ public class ConfigV2 {
             }
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
-            Log.i(TAG, "重置配置: " + userName);
-            Log.system(TAG, "重置配置: " + userName);
+            // 解析失败绝不能把空配置写回磁盘：原文件可能只是某次读到一半失败，
+            // 覆盖之后用户所有设置就真的没了。这里只保留内存态为空、记录错误，
+            // 下次启动会重新读原文件。
+            Log.error("加载配置失败[" + userName + "]，已保留原文件未覆盖：" + t);
             INSTANCE.setModelFieldsMap(null);
             unload();
-            if (configV2File != null) {
-                FileUtil.write2File(INSTANCE.toSaveStr(), configV2File);
-            }
         }
         INSTANCE.setInit(true);
         Log.i(TAG, "加载配置结束");

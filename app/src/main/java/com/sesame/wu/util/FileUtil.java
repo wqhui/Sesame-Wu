@@ -993,8 +993,10 @@ public class FileUtil {
         else {
             f.getParentFile().mkdirs();
         }
-        // 临时文件必须和目标文件同目录，rename 才不会跨分区
-        File tmp = new File(f.getAbsolutePath() + ".tmp");
+        // 临时文件必须和目标文件同目录，rename 才不会跨分区；
+        // 名字带线程号与时间戳，避免主线程与任务线程同时写同一个配置时互相覆盖
+        File tmp = new File(f.getAbsolutePath() + ".tmp."
+                + android.os.Process.myTid() + "." + System.nanoTime());
         try {
             if (tmp.exists() && !tmp.delete()) {
                 Log.debug("write2File 清理残留临时文件失败: " + tmp.getAbsolutePath());
