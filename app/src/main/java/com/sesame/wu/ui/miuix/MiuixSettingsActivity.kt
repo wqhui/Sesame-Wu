@@ -91,6 +91,9 @@ class MiuixSettingsActivity : MiuixBaseActivity() {
     /** 保存失败 Toast 节流时间戳,避免字段连续自动保存失败时轰炸 */
     private var lastSaveFailTipAt = 0L
 
+    /** 本次进入设置后是否改过字段：决定返回时要不要发重载广播并提示 */
+    private var fieldChanged = false
+
     /** 三级导航状态：null=分组目录(二级)；非null=该分组字段页(三级) */
     var currentGroup by mutableStateOf<ModelGroup?>(null)
 
@@ -150,9 +153,11 @@ class MiuixSettingsActivity : MiuixBaseActivity() {
             return
         }
         if (currentGroup != null && !isDirectGroupEntry) {
+            // 退回分组目录也算一次「离开配置」：改过就落盘、通知重载并给个确认
+            flushIfChanged()
             currentGroup = null
         } else {
-            save()
+            flushIfChanged()
             finish()
         }
     }
@@ -162,13 +167,18 @@ class MiuixSettingsActivity : MiuixBaseActivity() {
         goBack()
     }
 
-    fun save() {
-        if (!ConfigV2.isModify(userId)) {
+    /**
+     * 离开配置时调用：本次改过字段才落盘、通知支付宝重载并提示，
+     * 没改过就什么都不做（避免每次返回都打断正在跑的任务）。
+     */
+    private fun flushIfChanged() {
+        if (!fieldChanged) {
             return
         }
-        if (ConfigV2.save(userId, false)) {
-            ToastUtil.show(this, "保存成功！")
+        if (ConfigV2.save(userId, true)) {
+            fieldChanged = false
             sendRestartIfNeeded()
+            ToastUtil.show(this, "设置已保存，下一轮任务生效")
         } else {
             showSaveFailTip()
         }
@@ -176,6 +186,7 @@ class MiuixSettingsActivity : MiuixBaseActivity() {
 
     /** 字段改动后的自动保存; 失败时提示(否则改动会静默丢失,重启还原默认) */
     fun onFieldSaved() {
+        fieldChanged = true
         if (!ConfigV2.save(userId, false)) {
             showSaveFailTip()
         }
