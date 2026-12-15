@@ -204,6 +204,8 @@ public class AntForestV2 extends ModelTask {
     private SelectModelField dontCollectList;
 
     private BooleanModelField drawGameCenterAward;
+    /** 森林乐园的生效时间段（开宝箱 + 限定任务共用） */
+    private StringModelField forestGameTimeRange;
     private ChoiceModelField CollectSelfEnergyType;
 
     private IntegerModelField CollectSelfEnergyThreshold;
@@ -276,9 +278,13 @@ public class AntForestV2 extends ModelTask {
 
     private BooleanModelField greenRent;
     private SelectModelField whoYouWantToGiveTo;
-    private BooleanModelField ecoLife;
     private BooleanModelField youthPrivilege;
-    private SelectModelField ecoLifeOptions;
+    /** 绿色行动打卡（绿色行为里的一类） */
+    private BooleanModelField ecoLifeTick;
+    /** 光盘行动打卡 */
+    private BooleanModelField ecoLifeDish;
+    /** 绿色行为整体的生效时间段 */
+    private StringModelField greenBehaviorTimeRange;
     private BooleanModelField dress;
     private TextModelField dressDetailList;
 
@@ -327,89 +333,85 @@ public class AntForestV2 extends ModelTask {
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
-        modelFields.addField(collectEnergy = new BooleanModelField("collectEnergy", "收集能量", false));
-        modelFields.addField(dontCollectList = new SelectModelField("dontCollectList", "不收取能量列表", new LinkedHashSet<>(), AlipayUser::getList));
-        modelFields.addField(batchRobEnergy = new BooleanModelField("batchRobEnergy", "一键收取", false));
-        modelFields.addField(CollectSelfEnergyType = new ChoiceModelField("CollectSelfEnergyType", "收单个能量球 | " + "方式", CollectSelfType.ALL, CollectSelfType.nickNames));
-        modelFields.addField(CollectSelfEnergyThreshold = new IntegerModelField("CollectSelfEnergyThreshold", "收单个能量球阈值", 0, 0, 10000));
-        modelFields.addField(pkEnergy = new BooleanModelField("pkEnergy", "Pk榜收取 | 开关", false));
-        modelFields.addField(energyPvp = new BooleanModelField("energyPvp", "1V1能量挑战 | 开关", false));
-        modelFields.addField(collectWateringBubble = new BooleanModelField("collectWateringBubble", "收取金球", false));
-        modelFields.addField(wateredFriendList = new SelectAndCountModelField("wateredFriendList", "统计 | 应被好友浇水", new LinkedHashMap<>(), AlipayUser::getList, "请填写被浇水次数(用于核对金球)"));
-        modelFields.addField(collectRobExpandEnergy = new IntegerModelField("collectRobExpandEnergy", "倍卡额外能量(大于该值收取)", 100, 0, 1000000));
-        modelFields.addField(expiredEnergy = new BooleanModelField("expiredEnergy", "收取过期能量", false));
-        modelFields.addField(queryInterval = new StringModelField("queryInterval", "查询间隔(毫秒或毫秒范围)", "500-1000"));
-        modelFields.addField(collectInterval = new StringModelField("collectInterval", "收取间隔" + "(毫秒或毫秒范围)", "1000" + "-1500"));
-        modelFields.addField(collectEnergyInterval = new StringModelField("collectEnergyInterval", "收好友能量间隔(毫秒或毫秒范围)", "80-200"));
-        modelFields.addField(doubleCollectInterval = new StringModelField("doubleCollectInterval", "双击间隔(毫秒或毫秒范围)", "50-150"));
-        modelFields.addField(balanceNetworkDelay = new BooleanModelField("balanceNetworkDelay", "平衡网络延迟", true));
-        modelFields.addField(advanceTime = new IntegerModelField("advanceTime", "提前时间(毫秒)", 0, Integer.MIN_VALUE, 500));
-        modelFields.addField(tryCount = new IntegerModelField("tryCount", "尝试收取(次数)", 1, 0, 10));
-        modelFields.addField(retryInterval = new IntegerModelField("retryInterval", "重试间隔(毫秒)", 1000, 0, 10000));
-        modelFields.addField(drawGameCenterAward = new BooleanModelField("drawGameCenterAward", "森林乐园 | 游戏宝箱", true));
-        modelFields.addField(CollectBombEnergyLimit = new IntegerModelField("CollectBombEnergyLimit", "单个炸弹能量大于该值收取", 0, 0, 100000));
-        modelFields.addField(continuousUseCardOptions = new SelectModelField("continuousUseCardOptions", "连续兑换使用道具卡片 | 选项", new LinkedHashSet<>(), CustomOption::getContinuousUseCardOptions, "光盘行动需要先手动完成一次"));
-        modelFields.addField(continuousUseShieldHour = new IntegerModelField("continuousUseShieldHour", "剩余小时数接续使用保护罩", 24, 1, 168));
-        //modelFields.addField(doubleClickType = new ChoiceModelField("doubleClickType", "双击卡 | " + "自动使用", UsePropType.CLOSE, UsePropType.nickNames));
-        //modelFields.addField(doubleCountLimit = new IntegerModelField("doubleCountLimit", "双击卡 | " + "使用次数", 6));
-        //modelFields.addField(doubleCardTime = new ListModelField.ListJoinCommaToStringModelField("doubleCardTime", "双击卡 | 使用时间(范围)", ListUtil.newArrayList("0700" + "-0730")));
-        //modelFields.addField(doubleCardConstant = new BooleanModelField("DoubleCardConstant", "双击卡 | 限时双击永动机", false));
-        modelFields.addField(returnWater10 = new IntegerModelField("returnWater10", "返水 | 10克需收能量" + "(关闭:0)", 0));
-        modelFields.addField(returnWater18 = new IntegerModelField("returnWater18", "返水 | 18克需收能量" + "(关闭:0)", 0));
-        modelFields.addField(returnWater33 = new IntegerModelField("returnWater33", "返水 | 33克需收能量" + "(关闭:0)", 0));
+        modelFields.addField(collectEnergy = new BooleanModelField("collectEnergy", "收取 | 收集能量", false));
+        modelFields.addField(dontCollectList = new SelectModelField("dontCollectList", "收取 | 不收取能量列表", new LinkedHashSet<>(), AlipayUser::getList));
+        modelFields.addField(batchRobEnergy = new BooleanModelField("batchRobEnergy", "收取 | 一键收取", false));
+        modelFields.addField(CollectSelfEnergyType = new ChoiceModelField("CollectSelfEnergyType", "收取 | 收单个能量球方式", CollectSelfType.ALL, CollectSelfType.nickNames));
+        modelFields.addField(CollectSelfEnergyThreshold = new IntegerModelField("CollectSelfEnergyThreshold", "收取 | 收单个能量球阈值", 0, 0, 10000));
+        modelFields.addField(pkEnergy = new BooleanModelField("pkEnergy", "收取 | PK榜收取", false));
+        modelFields.addField(energyPvp = new BooleanModelField("energyPvp", "收取 | 1V1能量挑战", false));
+        modelFields.addField(collectWateringBubble = new BooleanModelField("collectWateringBubble", "收取 | 收取金球", false));
+        modelFields.addField(collectRobExpandEnergy = new IntegerModelField("collectRobExpandEnergy", "收取 | 倍卡额外能量(大于该值收取)", 100, 0, 1000000));
+        modelFields.addField(expiredEnergy = new BooleanModelField("expiredEnergy", "收取 | 收取过期能量", false));
+        modelFields.addField(CollectBombEnergyLimit = new IntegerModelField("CollectBombEnergyLimit", "收取 | 单个炸弹能量大于该值收取", 0, 0, 100000));
+        modelFields.addField(collectGiftBox = new BooleanModelField("collectGiftBox", "收取 | 领取好友种树礼盒", false));
+        modelFields.addField(queryInterval = new StringModelField("queryInterval", "收取节奏 | 查询间隔(毫秒或毫秒范围)", "500-1000"));
+        modelFields.addField(collectInterval = new StringModelField("collectInterval", "收取节奏 | 收取间隔(毫秒或毫秒范围)", "1000" + "-1500"));
+        modelFields.addField(collectEnergyInterval = new StringModelField("collectEnergyInterval", "收取节奏 | 收好友能量间隔(毫秒或毫秒范围)", "80-200"));
+        modelFields.addField(doubleCollectInterval = new StringModelField("doubleCollectInterval", "收取节奏 | 双击间隔(毫秒或毫秒范围)", "50-150"));
+        modelFields.addField(balanceNetworkDelay = new BooleanModelField("balanceNetworkDelay", "收取节奏 | 平衡网络延迟", true));
+        modelFields.addField(advanceTime = new IntegerModelField("advanceTime", "收取节奏 | 提前时间(毫秒)", 0, Integer.MIN_VALUE, 500));
+        modelFields.addField(tryCount = new IntegerModelField("tryCount", "收取节奏 | 尝试收取(次数)", 1, 0, 10));
+        modelFields.addField(retryInterval = new IntegerModelField("retryInterval", "收取节奏 | 重试间隔(毫秒)", 1000, 0, 10000));
+        modelFields.addField(energyRain = new BooleanModelField("energyRain", "能量雨 | 收集能量雨", false));
+        modelFields.addField(energyRainWait = new StringModelField("energyRainWait", "能量雨 | 结算等待(范围)", "6000-20000"));
+        modelFields.addField(giveEnergyRainList = new SelectModelField("giveEnergyRainList", "能量雨 | 赠送能量雨好友列表", new LinkedHashSet<>(), AlipayUser::getList));
+        modelFields.addField(useEnergyRainLimit = new BooleanModelField("useEnergyRainLimit", "能量雨 | 兑换使用限时能量雨卡", false));
+        modelFields.addField(wateredFriendList = new SelectAndCountModelField("wateredFriendList", "浇水 | 统计应被好友浇水", new LinkedHashMap<>(), AlipayUser::getList, "请填写被浇水次数(用于核对金球)"));
+        modelFields.addField(returnWater10 = new IntegerModelField("returnWater10", "浇水 | 返水10克需收能量", 0));
+        modelFields.addField(returnWater18 = new IntegerModelField("returnWater18", "浇水 | 返水18克需收能量", 0));
+        modelFields.addField(returnWater33 = new IntegerModelField("returnWater33", "浇水 | 返水33克需收能量", 0));
         modelFields.addField(waterFriendType = new ChoiceModelField("waterFriendType", "浇水 | 动作", WaterFriendType.WATER_00, WaterFriendType.nickNames));
         modelFields.addField(waterFriendList = new SelectAndCountModelField("waterFriendList", "浇水 | 好友列表", new LinkedHashMap<>(), AlipayUser::getList, "请填写浇水次数(每日)"));
         modelFields.addField(waterFriendEnergySendChat = new BooleanModelField("waterFriendEnergySendChat", "浇水 | 发送已浇水提醒", false));
         modelFields.addField(waterFriendEnergyFirst = new BooleanModelField("waterFriendEnergyFirst", "浇水 | 每次首先执行", false));
         modelFields.addField(doubleWaterFriendEnergy = new BooleanModelField("doubleWaterFriendEnergy", "浇水 | 强制检查重复一次", false));
+        modelFields.addField(partnerteamWater = new BooleanModelField("partnerteamWater", "浇水 | 组队合种", false));
+        modelFields.addField(partnerteamWaterNum = new IntegerModelField("partnerteamWaterNum", "浇水 | 组队合种(g)", 10, 10, 5000));
+        modelFields.addField(loveteamWater = new BooleanModelField("loveteamWater", "浇水 | 真爱合种", false));
+        modelFields.addField(loveteamWaterNum = new IntegerModelField("loveteamWaterNum", "浇水 | 真爱合种(g)", 20, 20, 10000));
         modelFields.addField(helpFriendCollectType = new ChoiceModelField("helpFriendCollectType", "复活能量 | 动作", HelpFriendCollectType.NONE, HelpFriendCollectType.nickNames));
         modelFields.addField(helpFriendCollectList = new SelectModelField("helpFriendCollectList", "复活能量 | 好友列表", new LinkedHashSet<>(), AlipayUser::getList));
-        modelFields.addField(helpFriendCollectListLimit = new IntegerModelField("helpFriendCollectListLimit", "复活好友能量下限(大于该值复活)", 0, 0, 100000));
-        modelFields.addField(vitalityExchangeBenefit = new BooleanModelField("vitalityExchangeBenefit", "活力值 | 兑换权益", false));
-        modelFields.addField(vitality_ExchangeBenefitList = new SelectAndCountModelField("vitality_ExchangeBenefitList", "活力值 | 权益列表", new LinkedHashMap<>(), VitalityBenefit::getList, "请填写兑换次数(每日)"));
+        modelFields.addField(helpFriendCollectListLimit = new IntegerModelField("helpFriendCollectListLimit", "复活能量 | 复活好友能量下限(大于该值复活)", 0, 0, 100000));
+        modelFields.addField(receiveForestTaskAward = new BooleanModelField("receiveForestTaskAward", "森林任务 | 开启", false));
+        modelFields.addField(forestTaskTimeRange = new StringModelField("forestTaskTimeRange", "森林任务 | 生效时间(范围)", "0000-2400"));
+        modelFields.addField(AutoAntForestVitalityTaskList = new BooleanModelField("AutoAntForestVitalityTaskList", "森林任务 | 活力值自动黑白名单", true));
+        modelFields.addField(AntForestVitalityTaskList = new SelectModelField("AntForestVitalityTaskList", "森林任务 | 活力值黑名单列表", new LinkedHashSet<>(), AlipayAntForestVitalityTaskList::getList));
+        modelFields.addField(vitalityExchangeBenefit = new BooleanModelField("vitalityExchangeBenefit", "森林任务 | 活力值兑换权益", false));
+        modelFields.addField(vitality_ExchangeBenefitList = new SelectAndCountModelField("vitality_ExchangeBenefitList", "森林任务 | 活力值权益列表", new LinkedHashMap<>(), VitalityBenefit::getList, "请填写兑换次数(每日)"));
+        modelFields.addField(ForestHunt = new BooleanModelField("ForestHunt", "森林寻宝 | 开启", false));
+        modelFields.addField(forestHuntTimeRange = new StringModelField("forestHuntTimeRange", "森林寻宝 | 生效时间(范围)", "0000-2400"));
+        modelFields.addField(ForestHuntDraw = new BooleanModelField("ForestHuntDraw", "森林寻宝 | 抽奖", false));
+        modelFields.addField(ForestHuntHelp = new BooleanModelField("ForestHuntHelp", "森林寻宝 | 助力", false));
+        modelFields.addField(NORMALForestHuntHelp = new BooleanModelField("NORMALForestHuntHelp", "森林寻宝 | 普通场景强制助力", false));
+        modelFields.addField(ACTIVITYForestHuntHelp = new BooleanModelField("ACTIVITYForestHuntHelp", "森林寻宝 | 活动场景强制助力", false));
+        modelFields.addField(ForestHuntHelpList = new SelectModelField("ForestHuntHelpList", "森林寻宝 | 点击配置寻宝助力列表", new LinkedHashSet<>(), AlipayForestHunt::getList));
+        modelFields.addField(AutoAntForestHuntTaskList = new BooleanModelField("AutoAntForestHuntTaskList", "森林寻宝 | 抽抽乐自动黑白名单", true));
+        modelFields.addField(AntForestHuntTaskList = new SelectModelField("AntForestHuntTaskList", "森林寻宝 | 抽抽乐黑名单列表", new LinkedHashSet<>(), AlipayAntForestHuntTaskList::getList));
+        modelFields.addField(drawGameCenterAward = new BooleanModelField("drawGameCenterAward", "森林乐园 | 游戏宝箱", true));
+        modelFields.addField(forestGameTimeRange = new StringModelField("forestGameTimeRange", "森林乐园 | 生效时间(范围)", "0000-2400"));
+        modelFields.addField(youthPrivilege = new BooleanModelField("youthPrivilege", "道具 | 青春特权森林道具", false));
+        modelFields.addField(collectProp = new BooleanModelField("collectProp", "道具 | 收集道具", false));
+        modelFields.addField(whoYouWantToGiveTo = new SelectModelField("whoYouWantToGiveTo", "道具 | 赠送道具好友列表", new LinkedHashSet<>(), AlipayUser::getList, "会赠送所有可送道具都给已选择的好友"));
+        modelFields.addField(continuousUseCardOptions = new SelectModelField("continuousUseCardOptions", "道具 | 连续兑换使用卡片选项", new LinkedHashSet<>(), CustomOption::getContinuousUseCardOptions, "光盘行动需要先手动完成一次"));
+        modelFields.addField(continuousUseShieldHour = new IntegerModelField("continuousUseShieldHour", "道具 | 保护罩剩余小时接续使用", 24, 1, 168));
         modelFields.addField(whackModeName = new ChoiceModelField("whackModeName", "6秒拼手速 | 运行模式", whackModeNames.CLOSE, whackModeNames.nickNames));
         modelFields.addField(whackModeGames = new IntegerModelField("whackModeGames", "6秒拼手速 | 激进模式局数", 5));
         modelFields.addField(whackModeCount = new IntegerModelField("whackModeCount", "6秒拼手速 | 兼容模式击打数", 15));
         modelFields.addField(earliestwhackMoleTime = new IntegerModelField("earliestwhackMoleTime", "6秒拼手速 | 最早执行(24小时制)", 8, 0, 23));
-        modelFields.addField(collectProp = new BooleanModelField("collectProp", "收集道具", false));
-        modelFields.addField(whoYouWantToGiveTo = new SelectModelField("whoYouWantToGiveTo", "赠送道具好友列表", new LinkedHashSet<>(), AlipayUser::getList, "会赠送所有可送道具都给已选择的好友"));
-        modelFields.addField(energyRain = new BooleanModelField("energyRain", "收集能量雨", false));
-        modelFields.addField(energyRainWait = new StringModelField("energyRainWait", "能量雨 | 结算等待(范围)", "6000-20000"));
-        modelFields.addField(giveEnergyRainList = new SelectModelField("giveEnergyRainList", "赠送能量雨好友列表", new LinkedHashSet<>(), AlipayUser::getList));
-        modelFields.addField(useEnergyRainLimit = new BooleanModelField("useEnergyRainLimit", "兑换使用限时能量雨卡", false));
-        modelFields.addField(receiveForestTaskAward = new BooleanModelField("receiveForestTaskAward", "森林任务", false));
-        modelFields.addField(AutoAntForestVitalityTaskList = new BooleanModelField("AutoAntForestVitalityTaskList", "活力值 | 自动黑白名单", true));
-        modelFields.addField(AntForestVitalityTaskList = new SelectModelField("AntForestVitalityTaskList", "活力值 | 黑名单列表", new LinkedHashSet<>(), AlipayAntForestVitalityTaskList::getList));
-        modelFields.addField(collectGiftBox = new BooleanModelField("collectGiftBox", "领取礼盒", false));
+        modelFields.addField(greenBehaviorTimeRange = new StringModelField("greenBehaviorTimeRange", "绿色行为 | 生效时间(范围)", "0000-2400"));
+        modelFields.addField(ecoLifeTick = new BooleanModelField("ecoLife", "绿色行为 | 绿色行动打卡", false));
+        modelFields.addField(ecoLifeDish = new BooleanModelField("ecoLifeDish", "绿色行为 | 光盘行动打卡", false));
         modelFields.addField(greenBehaviorStay = new StringModelField("greenBehaviorStay", "绿色行为 | 浏览间隔(范围)", "30000-35000"));
-        modelFields.addField(medicalHealth = new BooleanModelField("medicalHealth", "医疗健康", false));
-        modelFields.addField(greenLife = new BooleanModelField("greenLife", "森林集市", false));
-        modelFields.addField(marketBrowseTask = new BooleanModelField("marketBrowseTask", "绿植浏览", false));
-        // 无纸阅读：在小程序里读免费电子书，按上报的阅读时长换取森林绿色能量（默认关闭，与 AG 一致）
-        modelFields.addField(forestRead = new BooleanModelField("forestRead", "无纸阅读", false));
-        modelFields.addField(greenRent = new BooleanModelField("greenRent", "绿色租赁", false));
-        modelFields.addField(youthPrivilege = new BooleanModelField("youthPrivilege", "青春特权 | 森林道具", false));
-        modelFields.addField(ecoLife = new BooleanModelField("ecoLife", "绿色行动 | 开启", false));
-        modelFields.addField(ecoLifeOptions = new SelectModelField("ecoLifeOptions", "绿色行动 | 选项", new LinkedHashSet<>(), CustomOption::getEcoLifeOptions, "光盘行动需要先手动完成一次"));
-        modelFields.addField(partnerteamWater = new BooleanModelField("partnerteamWater", "组队合种浇水", false));
-        modelFields.addField(partnerteamWaterNum = new IntegerModelField("partnerteamWaterNum", "组队合种浇水" + "(g)", 10, 10, 5000));
-        modelFields.addField(loveteamWater = new BooleanModelField("loveteamWater", "真爱合种浇水", false));
-        modelFields.addField(loveteamWaterNum = new IntegerModelField("loveteamWaterNum", "真爱合种浇水" + "(g)", 20, 20, 10000));
-        modelFields.addField(forestTaskTimeRange = new StringModelField("forestTaskTimeRange", "森林任务 | 生效时间(范围)", "0000-2400"));
-        modelFields.addField(forestHuntTimeRange = new StringModelField("forestHuntTimeRange", "森林寻宝 | 生效时间(范围)", "0000-2400"));
-        modelFields.addField(ForestHunt = new BooleanModelField("ForestHunt", "森林寻宝", false));
-        modelFields.addField(AutoAntForestHuntTaskList = new BooleanModelField("AutoAntForestHuntTaskList", "抽抽乐任务 | 自动黑白名单", true));
-        modelFields.addField(AntForestHuntTaskList = new SelectModelField("AntForestHuntTaskList", "抽抽乐任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntForestHuntTaskList::getList));
-        modelFields.addField(ForestHuntDraw = new BooleanModelField("ForestHuntDraw", "森林寻宝抽奖", false));
-        modelFields.addField(ForestHuntHelp = new BooleanModelField("ForestHuntHelp", "森林寻宝助力", false));
-        modelFields.addField(NORMALForestHuntHelp = new BooleanModelField("NORMALForestHuntHelp", "普通场景强制助力" + "(助力任务不在列表中时使用，如果日志显示失效请关闭)", false));
-        modelFields.addField(ACTIVITYForestHuntHelp = new BooleanModelField("ACTIVITYForestHuntHelp", "活动场景强制助力" + "(同上)", false));
-        modelFields.addField(ForestHuntHelpList = new SelectModelField("ForestHuntHelpList", "点击配置寻宝助力列表" + "(填写shareId中开头的22-24位字符在\"4O7FEYDgn\"前的)", new LinkedHashSet<>(), AlipayForestHunt::getList));
-        modelFields.addField(dress = new BooleanModelField("dress", "装扮保护 | 开启", false));
-        modelFields.addField(dressDetailList = new TextModelField("dressDetailList", "装扮保护 | " + "装扮信息", ""));
-        modelFields.addField(new EmptyModelField("dressDetailListClear", "装扮保护 | 装扮信息清除", () -> dressDetailList.reset()));
-        // 每日换装：每天从背包里随机换一套已拥有的装扮，只影响外观、不产能量，默认关闭（与 AG 一致）
-        modelFields.addField(forestDailyDress = new BooleanModelField("forestDailyDress", "每日随机更换森林装扮", false));
+        modelFields.addField(medicalHealth = new BooleanModelField("medicalHealth", "绿色行为 | 医疗健康", false));
+        modelFields.addField(greenLife = new BooleanModelField("greenLife", "绿色行为 | 森林集市", false));
+        modelFields.addField(marketBrowseTask = new BooleanModelField("marketBrowseTask", "绿色行为 | 绿植浏览", false));
+        modelFields.addField(forestRead = new BooleanModelField("forestRead", "绿色行为 | 无纸阅读", false));
+        modelFields.addField(greenRent = new BooleanModelField("greenRent", "绿色行为 | 绿色租赁", false));
+        modelFields.addField(dress = new BooleanModelField("dress", "装扮 | 保护开启", false));
+        modelFields.addField(dressDetailList = new TextModelField("dressDetailList", "装扮 | 装扮信息", ""));
+        modelFields.addField(new EmptyModelField("dressDetailListClear", "装扮 | 装扮信息清除", () -> dressDetailList.reset()));
+        modelFields.addField(forestDailyDress = new BooleanModelField("forestDailyDress", "装扮 | 每日随机更换森林装扮", false));
         return modelFields;
     }
 
@@ -513,7 +515,10 @@ public class AntForestV2 extends ModelTask {
                 energyRain();
             }
 
-            if (!TaskCommon.IS_ENERGY_TIME && ecoLife.getValue()) {
+            // 两个打卡各自独立控制，任一开启就进 ecoLife（开通与首页查询是共用的）
+            if (!TaskCommon.IS_ENERGY_TIME
+                    && (ecoLifeTick.getValue() || ecoLifeDish.getValue())
+                    && TimeUtil.isInTimeWindow(greenBehaviorTimeRange.getValue())) {
                 ecoLife();
             }
 
@@ -799,7 +804,8 @@ public class AntForestV2 extends ModelTask {
                 }
 
                 //森林乐园
-                if (!TaskCommon.IS_ENERGY_TIME && drawGameCenterAward.getValue()) {
+                if (!TaskCommon.IS_ENERGY_TIME && drawGameCenterAward.getValue()
+                        && TimeUtil.isInTimeWindow(forestGameTimeRange.getValue())) {
                     doforestgame();
                     queryOptionalPlay();
                 }
@@ -4623,10 +4629,10 @@ public class AntForestV2 extends ModelTask {
             if (actionListVO == null) {
                 return;
             }
-            if (ecoLifeOptions.getValue().contains("dish")) {
+            if (ecoLifeDish.getValue()) {
                 photoGuangPan(dayPoint);
             }
-            if (ecoLifeOptions.getValue().contains("tick")) {
+            if (ecoLifeTick.getValue()) {
                 ecoLifeTick(actionListVO, dayPoint);
             }
         } catch (Throwable th) {
