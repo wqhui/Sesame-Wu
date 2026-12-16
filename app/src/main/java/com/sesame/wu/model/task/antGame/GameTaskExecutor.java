@@ -390,6 +390,10 @@ public final class GameTaskExecutor {
      *         false 表示不是本流程任务（含命中分项黑名单）、或状态不是待完成，继续原有逻辑
      */
     public static boolean handleGameTask(GameTask task) {
+        // 只收能量时间不做游戏/跳转任务：这些都要联网上报，跑起来就是几十次请求
+        if (com.sesame.wu.model.base.TaskCommon.IS_ENERGY_TIME) {
+            return false;
+        }
         //第1步：分项黑名单优先——命中则返回 false，让任务继续走原有正常步骤
         if (MiniGameTaskListMap.isBlacklisted(task.listTitle, task.title)) {
             return false;

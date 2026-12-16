@@ -4016,6 +4016,10 @@ public class AntFarm extends ModelTask {
             JSONObject jo = new JSONObject(AntFarmRpcCall.queryDrawMachineActivity(otherScenes, scene));
             int drawTimes = jo.optInt("drawTimes", 0);
             for (int i = 0; i < drawTimes; i++) {
+                if (TaskCommon.IS_ENERGY_TIME) {
+                    Log.farm("抽抽乐⏸️进入只收能量时间，剩余抽奖留到明天");
+                    return;
+                }
                 if (!drawMachine(scene)) {
                     return;
                 }
@@ -4040,6 +4044,11 @@ public class AntFarm extends ModelTask {
             int total = farmTaskList.length();
             int received = 0, finished = 0, todo = 0, todoDone = 0, todoSkipped = 0;
             for (int i = 0; i < farmTaskList.length(); i++) {
+                // 这个循环一轮可能跑好几分钟，跨进只收能量时间要立刻收手
+                if (TaskCommon.IS_ENERGY_TIME) {
+                    Log.farm("抽抽乐⏸️进入只收能量时间，剩余任务留到明天");
+                    return;
+                }
                 jo = farmTaskList.optJSONObject(i);
                 if (jo == null) {
                     continue;
