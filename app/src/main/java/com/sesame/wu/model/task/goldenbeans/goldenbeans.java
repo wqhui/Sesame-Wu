@@ -86,6 +86,10 @@ public class goldenbeans extends ModelTask {
 
     @Override
     public void run() {
+        // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
+        if (TaskCommon.skipModuleThisRound("金豆", null)) {
+            return;
+        }
         try {
             int interval = Math.max(executeInterval.getValue() != null ? executeInterval.getValue() : 500, 500);
 

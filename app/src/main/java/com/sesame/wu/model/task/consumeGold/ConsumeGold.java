@@ -37,6 +37,10 @@ public class ConsumeGold extends ModelTask {
     }
 
     public void run() {
+        // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
+        if (TaskCommon.skipModuleThisRound("消费金", null)) {
+            return;
+        }
         try {
             RuntimeInfo.getInstance().put("consumeGold", System.currentTimeMillis());
             signinCalendar();

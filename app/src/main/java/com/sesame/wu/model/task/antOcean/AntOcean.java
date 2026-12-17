@@ -117,10 +117,9 @@ public class AntOcean extends ModelTask {
 
     @Override
     public void run() {
-        // 保底：check() 只挡 startTask，如果本轮在此之前已经启动，这里再挡一次，
-        // 否则会出现「暂停日志已打、摸鱼还在跑」的情况
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.forest("任务跳过⏸️神奇海洋:仅收能量时间（执行中生效）");
+        // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次。
+        // 海洋的生效时间在入口统一判断，这样清理海域、万能拼图、潘多拉这些子功能也一并受限
+        if (TaskCommon.skipModuleThisRound("神奇海洋", queryTaskListTimeRange.getValue())) {
             return;
         }
         try {
@@ -137,7 +136,7 @@ public class AntOcean extends ModelTask {
 
             queryHomePage();
 
-            if (queryTaskList.getValue() && TimeUtil.isInTimeWindow(queryTaskListTimeRange.getValue())) {
+            if (queryTaskList.getValue()) {
                 queryTaskList();
             }
             if (cleanOceanType.getValue() != CleanOceanType.NONE) {
@@ -161,9 +160,8 @@ public class AntOcean extends ModelTask {
             autocleanOcean(UserIdMap.getCurrentUid());
 
             // 神秘海洋（摸鱼）功能：只收能量时间不做
-            // 摸鱼跟随「海洋」的生效时间，不再单独配一项
-            if (!TaskCommon.IS_ENERGY_TIME && antfishEnable.getValue()
-                    && TimeUtil.isInTimeWindow(queryTaskListTimeRange.getValue())) {
+            // 生效时间已由入口统一判断，这里只留功能开关
+            if (!TaskCommon.IS_ENERGY_TIME && antfishEnable.getValue()) {
                 antfishRun();
             }
 

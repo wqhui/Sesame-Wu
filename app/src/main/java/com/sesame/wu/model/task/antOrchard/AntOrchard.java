@@ -210,8 +210,7 @@ public class AntOrchard extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.farm("任务跳过⏸️蚂蚁农场:仅收能量时间（执行中生效）");
+        if (TaskCommon.skipModuleThisRound("芭芭农场", null)) {
             return;
         }
         try {

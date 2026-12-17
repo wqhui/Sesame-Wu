@@ -62,6 +62,10 @@ public class AncientTree extends ModelTask {
 
     @Override
     public void run() {
+        // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
+        if (TaskCommon.skipModuleThisRound("古树保护", null)) {
+            return;
+        }
         try {
             Log.record("开始检测古树保护"); ancientTree(ancientTreeCityCodeList.getValue());
         } catch (Throwable t) {

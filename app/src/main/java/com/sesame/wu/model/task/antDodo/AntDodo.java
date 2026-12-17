@@ -114,9 +114,9 @@ public class AntDodo extends ModelTask {
 
     @Override
     public void run() {
-        // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.other("任务跳过⏸️神奇物种:仅收能量时间（执行中生效）");
+        // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次。
+        // 生效时间在入口统一判断，抽卡道具、帮抽、勋章、送卡这些子功能也一并受限
+        if (TaskCommon.skipModuleThisRound("神奇物种", dodoTaskListTimeRange.getValue())) {
             return;
         }
         try {
@@ -127,7 +127,7 @@ public class AntDodo extends ModelTask {
             }
 
             collect();
-            if (dodoTaskList.getValue() && TimeUtil.isInTimeWindow(dodoTaskListTimeRange.getValue())) {
+            if (dodoTaskList.getValue()) {
                 taskList();
             }
             if (useProp.getValue()) {
