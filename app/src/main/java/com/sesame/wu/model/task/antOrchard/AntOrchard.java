@@ -19,6 +19,7 @@ import com.sesame.wu.model.base.TaskCommon;
 import com.sesame.wu.data.modelFieldExt.BooleanModelField;
 import com.sesame.wu.data.modelFieldExt.ChoiceModelField;
 import com.sesame.wu.data.modelFieldExt.IntegerModelField;
+import com.sesame.wu.data.modelFieldExt.StringModelField;
 import com.sesame.wu.data.modelFieldExt.SelectAndCountModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.model.task.antFarm.AntFarmRpcCall;
@@ -132,7 +133,8 @@ public class AntOrchard extends ModelTask {
     }
 
     // 模型字段定义
-    private IntegerModelField executeInterval;
+    /** 农场里每个任务之间的等待范围（毫秒） */
+    private StringModelField executeInterval;
     private BooleanModelField orchardListTask;
     private BooleanModelField AutoAntOrchardTaskList;
     private SelectModelField AntOrchardTaskList;
@@ -169,7 +171,7 @@ public class AntOrchard extends ModelTask {
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
-        modelFields.addField(executeInterval = new IntegerModelField("executeInterval", "执行间隔(毫秒)", 500, 500, null));
+        modelFields.addField(executeInterval = new StringModelField("executeInterval", "执行间隔(范围)", "500-1500"));
         modelFields.addField(orchardListTask = new BooleanModelField("orchardListTask", "农场任务", false));
         modelFields.addField(AutoAntOrchardTaskList = new BooleanModelField("AutoAntOrchardTaskList", "农场任务 | 自动黑白名单", true));
         modelFields.addField(AntOrchardTaskList = new SelectModelField("AntOrchardTaskList", "农场任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntOrchardTaskList::getList));
@@ -263,6 +265,30 @@ public class AntOrchard extends ModelTask {
     // 固定延迟基础上叠加 0~60ms 随机抖动，避免触发时间过于规整
     private static void sleepWithJitter(int baseMillis) {
         TimeUtil.sleep(baseMillis + RandomUtil.nextInt(0, 61));
+    }
+
+    /**
+     * 按「最小-最大」形式的配置随机等待。
+     *
+     * <p>格式不合法或没填就退回默认 500~1500，避免写错之后完全不等待。
+     */
+    private static void randomSleepByConfig(String cfg) {
+        int min = 500;
+        int max = 1500;
+        if (cfg != null) {
+            String[] parts = cfg.trim().split("-");
+            if (parts.length == 2) {
+                try {
+                    int a = Math.max(0, Integer.parseInt(parts[0].trim()));
+                    int b = Math.max(0, Integer.parseInt(parts[1].trim()));
+                    min = Math.min(a, b);
+                    max = Math.max(a, b);
+                } catch (NumberFormatException ignored) {
+                    // 落到默认值
+                }
+            }
+        }
+        TimeUtil.sleep(max <= min ? min : RandomUtil.nextInt(min, max));
     }
 
     // 随机毫秒延迟：模拟人工、降低风控。区间 [min, max)
@@ -384,7 +410,7 @@ public class AntOrchard extends ModelTask {
                 // 黑名单只表示「不再尝试完成」，不该阻止领取已经完成的奖励，
                 // 否则被拉黑但已被用户在真机上做完的任务会永远领不到奖。
                 if ("FINISHED".equals(taskStatus)) {
-                    sleepWithJitter(executeInterval.getValue());
+                    randomSleepByConfig(executeInterval.getValue());
                     JSONObject recv = new JSONObject(AntOrchardRpcCall.receiveDrawTaskAward(sceneCode, taskType));
                     if (MessageUtil.checkResultCode(TAG, recv)) {
                         Log.farm("农场抽抽乐⚗领取奖励[" + title + "] +" + recv.optInt("incAwardCount") + "次机会");
@@ -424,7 +450,7 @@ public class AntOrchard extends ModelTask {
                             }
                         }
                     }
-                    sleepWithJitter(executeInterval.getValue());
+                    randomSleepByConfig(executeInterval.getValue());
                     JSONObject fin = new JSONObject(AntOrchardRpcCall.finishDrawTask(sceneCode, taskType));
                     if (MessageUtil.checkResultCode(TAG, fin)) {
                         Log.farm("农场抽抽乐⚗任务完成[" + title + "]");
@@ -773,9 +799,8 @@ public class AntOrchard extends ModelTask {
                 // 查询施肥活动奖励
                 querySpreadManureActivity();
 
-                // 等待间隔时间
-                int interval = executeInterval.getValue() != null ? executeInterval.getValue() : 500;
-                TimeUtil.sleep(interval);
+                // 等待间隔时间：按配置的范围随机
+                randomSleepByConfig(executeInterval.getValue());
 
                 if (!hasSpread) {
                     break;
