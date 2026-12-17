@@ -138,6 +138,12 @@ public class AntOrchard extends ModelTask {
     private BooleanModelField orchardListTask;
     /** 组件入口的回访奖励 */
     private BooleanModelField orchardVisitAward;
+    /** 兔子自产肥料（只吃 extraInfoGet 那一次快照） */
+    private BooleanModelField orchardRabbitGain;
+
+    /** 本轮 extraInfoGet 拿到的兔子存量快照；-1 表示快照缺失 */
+    private static double rabbitAmount = -1;
+    private static int rabbitMaxAmount = -1;
     private BooleanModelField AutoAntOrchardTaskList;
     private SelectModelField AntOrchardTaskList;
     private BooleanModelField orchardSpreadManure;
@@ -175,6 +181,7 @@ public class AntOrchard extends ModelTask {
         ModelFields modelFields = new ModelFields();
         modelFields.addField(executeInterval = new StringModelField("executeInterval", "执行间隔(范围)", "500-1500"));
         modelFields.addField(orchardVisitAward = new BooleanModelField("orchardVisitAward", "农场回访奖励", false));
+        modelFields.addField(orchardRabbitGain = new BooleanModelField("orchardRabbitGain", "农场兔子肥料", false));
         modelFields.addField(orchardListTask = new BooleanModelField("orchardListTask", "农场任务", false));
         modelFields.addField(AutoAntOrchardTaskList = new BooleanModelField("AutoAntOrchardTaskList", "农场任务 | 自动黑白名单", true));
         modelFields.addField(AntOrchardTaskList = new SelectModelField("AntOrchardTaskList", "农场任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntOrchardTaskList::getList));
@@ -236,6 +243,16 @@ public class AntOrchard extends ModelTask {
             // 组件入口的回访奖励，每天一次
             if (orchardVisitAward.getValue()) {
                 OrchardVisitAward.claim(userId);
+            }
+
+            // 兔子自产肥料：只吃上面那份快照，满了才收、没满零请求
+            if (orchardRabbitGain.getValue()) {
+                try {
+                    OrchardRabbitGain.collect(rabbitAmount, rabbitMaxAmount);
+                } catch (Throwable t) {
+                    Log.i(TAG, "兔子肥料 err:");
+                    Log.printStackTrace(TAG, t);
+                }
             }
 
             // 执行农场任务
@@ -1772,13 +1789,36 @@ public class AntOrchard extends ModelTask {
      * 获取额外信息（每日肥料包）
      */
     private void extraInfoGet() {
+        rabbitAmount = -1;
+        rabbitMaxAmount = -1;
         if (Status.hasFlagToday("orchard::fertilizerPacket")) {
-            return;
+            // 肥料包今天领过了，但兔子快照还得拿，否则兔子一整天都收不了
+            if (!orchardRabbitGain.getValue()) {
+                return;
+            }
         }
         try {
             String result = AntOrchardRpcCall.extraInfoGet();
             JSONObject jo = new JSONObject(result);
             if (MessageUtil.checkResultCode(TAG, jo)) {
+                // 兔子自产肥料快照：data.selfProduct（部分版本嵌在 extraData 下），缺失就当没开通
+                JSONObject rabbitData = jo.optJSONObject("data");
+                JSONObject rabbitSelf = rabbitData == null ? null : rabbitData.optJSONObject("selfProduct");
+                if (rabbitSelf == null) {
+                    JSONObject rabbitExtra = rabbitData == null ? null : rabbitData.optJSONObject("extraData");
+                    rabbitSelf = rabbitExtra == null ? null : rabbitExtra.optJSONObject("selfProduct");
+                }
+                if (rabbitSelf != null) {
+                    try {
+                        rabbitAmount = Double.parseDouble(rabbitSelf.optString("amount", "-1"));
+                    } catch (Throwable ignored) {
+                        rabbitAmount = -1;
+                    }
+                    rabbitMaxAmount = rabbitSelf.optInt("maxAmount", -1);
+                }
+                if (Status.hasFlagToday("orchard::fertilizerPacket")) {
+                    return;
+                }
                 // M 已把这里改成逐层判空：三层链式裸取任一缺失都会让「今日肥料包」静默失效
                 JSONObject extraInfoData = jo.optJSONObject("data");
                 JSONObject extraData = extraInfoData == null ? null : extraInfoData.optJSONObject("extraData");
