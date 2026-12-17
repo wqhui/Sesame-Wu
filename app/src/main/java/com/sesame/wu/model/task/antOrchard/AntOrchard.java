@@ -140,6 +140,8 @@ public class AntOrchard extends ModelTask {
     private BooleanModelField orchardVisitAward;
     /** 兔子自产肥料（只吃 extraInfoGet 那一次快照） */
     private BooleanModelField orchardRabbitGain;
+    /** 小队亲密度礼包 */
+    private BooleanModelField orchardTeamIntimacy;
 
     /** 本轮 extraInfoGet 拿到的兔子存量快照；-1 表示快照缺失 */
     private static double rabbitAmount = -1;
@@ -182,6 +184,7 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(executeInterval = new StringModelField("executeInterval", "执行间隔(范围)", "500-1500"));
         modelFields.addField(orchardVisitAward = new BooleanModelField("orchardVisitAward", "农场回访奖励", false));
         modelFields.addField(orchardRabbitGain = new BooleanModelField("orchardRabbitGain", "农场兔子肥料", false));
+        modelFields.addField(orchardTeamIntimacy = new BooleanModelField("orchardTeamIntimacy", "农场小队亲密度", false));
         modelFields.addField(orchardListTask = new BooleanModelField("orchardListTask", "农场任务", false));
         modelFields.addField(AutoAntOrchardTaskList = new BooleanModelField("AutoAntOrchardTaskList", "农场任务 | 自动黑白名单", true));
         modelFields.addField(AntOrchardTaskList = new SelectModelField("AntOrchardTaskList", "农场任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntOrchardTaskList::getList));
@@ -251,6 +254,16 @@ public class AntOrchard extends ModelTask {
                     OrchardRabbitGain.collect(rabbitAmount, rabbitMaxAmount);
                 } catch (Throwable t) {
                     Log.i(TAG, "兔子肥料 err:");
+                    Log.printStackTrace(TAG, t);
+                }
+            }
+
+            // 小队亲密度礼包：独立开关，内部有 6 点门禁
+            if (orchardTeamIntimacy.getValue()) {
+                try {
+                    OrchardTeamIntimacy.claim(userId);
+                } catch (Throwable t) {
+                    Log.i(TAG, "小队亲密度 err:");
                     Log.printStackTrace(TAG, t);
                 }
             }
