@@ -157,7 +157,9 @@ public final class GoldenBeansSupport {
     /** 按操作间隔休眠，下限 200ms；线程中断时恢复中断标记 */
     public static void pause(int interval) {
         try {
-            Thread.sleep(Math.max(interval, 200));
+            // 基准值已经随机过，这里再抖一次：同一个基准被十几处复用时不会变成固定节拍
+            long base = Math.max(interval, 200);
+            Thread.sleep(base + (long) (Math.random() * base * 0.6));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

@@ -8,6 +8,7 @@ import com.sesame.wu.data.ModelFields;
 import com.sesame.wu.data.ModelGroup;
 import com.sesame.wu.data.modelFieldExt.BooleanModelField;
 import com.sesame.wu.data.modelFieldExt.IntegerModelField;
+import com.sesame.wu.data.modelFieldExt.StringModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.data.task.ModelTask;
 import com.sesame.wu.entity.AlipayGoldenBeansTaskList;
@@ -43,7 +44,8 @@ public class goldenbeans extends ModelTask {
     private IntegerModelField goldenBeansManureExchangeLimit;
     private BooleanModelField goldenBeansAutoSesameExchange;
     private IntegerModelField goldenBeansSesameExchangeLimit;
-    private IntegerModelField executeInterval;
+    /** 金豆各步操作之间的等待范围（毫秒） */
+    private StringModelField executeInterval;
 
     @Override
     public String getName() {
@@ -71,7 +73,7 @@ public class goldenbeans extends ModelTask {
         modelFields.addField(goldenBeansManureExchangeLimit = new IntegerModelField("goldenBeansManureExchangeLimit", "金豆夺宝 | 肥料换豆每日金豆上限(0不限)", 0, 0, 10000));
         modelFields.addField(goldenBeansAutoSesameExchange = new BooleanModelField("goldenBeansAutoSesameExchange", "金豆夺宝 | 自动芝麻粒换豆", false));
         modelFields.addField(goldenBeansSesameExchangeLimit = new IntegerModelField("goldenBeansSesameExchangeLimit", "金豆夺宝 | 芝麻粒换豆每日金豆上限(0不限)", 0, 0, 10000));
-        modelFields.addField(executeInterval = new IntegerModelField("executeInterval", "操作间隔(毫秒)", 500, 500, null));
+        modelFields.addField(executeInterval = new StringModelField("executeInterval", "操作间隔(范围)", "500-1500"));
         return modelFields;
     }
 
@@ -91,7 +93,8 @@ public class goldenbeans extends ModelTask {
             return;
         }
         try {
-            int interval = Math.max(executeInterval.getValue() != null ? executeInterval.getValue() : 500, 500);
+            // 操作间隔按范围随机取一个基准值，pause 里还会再抖一次
+            int interval = randomInterval(executeInterval.getValue());
 
             boolean signEnabled = GoldenBeansSupport.enabled(goldenBeansSign);
             boolean fortuneEnabled = GoldenBeansSupport.enabled(goldenBeansFortuneDraw);
@@ -162,6 +165,30 @@ public class goldenbeans extends ModelTask {
     }
 
     /** 领奖后数据同步回查 */
+    /**
+     * 把「最小-最大」形式的配置解析成一个基准间隔（毫秒）。
+     *
+     * <p>格式不合法或没填就退回 500~1500，避免写错之后完全不等待。
+     */
+    private static int randomInterval(String cfg) {
+        int min = 500;
+        int max = 1500;
+        if (cfg != null) {
+            String[] parts = cfg.trim().split("-");
+            if (parts.length == 2) {
+                try {
+                    int a = Math.max(200, Integer.parseInt(parts[0].trim()));
+                    int b = Math.max(200, Integer.parseInt(parts[1].trim()));
+                    min = Math.min(a, b);
+                    max = Math.max(a, b);
+                } catch (NumberFormatException ignored) {
+                    // 落到默认值
+                }
+            }
+        }
+        return max <= min ? min : com.sesame.wu.util.RandomUtil.nextInt(min, max);
+    }
+
     private void resync(int interval) {
         try {
             GoldenBeansSupport.pause(interval);
