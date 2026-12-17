@@ -2565,6 +2565,9 @@ public class AntForestV2 extends ModelTask {
             // 原先只问一次——首次 send 返回 0 能量（服务端异步未落状态）时当轮就白跑了。
             // 加轮次上限，防服务端恒回可发但不产生能量时死循环
             for (int round = 0; round < MAX_MARKET_ENERGY_ROUNDS; round++) {
+                if (TaskCommon.abortLoop()) {
+                    return;
+                }
                 jo = new JSONObject(GreenLifeRpcCall.sendEnergyByAction(sourceType));
                 if (!MessageUtil.checkSuccess(TAG, jo)) {
                     TimeUtil.sleep(1000);
@@ -3618,6 +3621,10 @@ public class AntForestV2 extends ModelTask {
     /** 开尽当前能量雨额度：{@code canPlayToday} 为真就开一局，直到服务端说没有 */
     private void drainEnergyRainQuota() {
         for (int round = 0; round < ENERGY_RAIN_MAX_ROUNDS_PER_RUN; round++) {
+            // 一局能量雨要等结算 6~20 秒，多局下来可能跨进只收能量时间，每局前实时看一眼
+            if (TaskCommon.abortLoop()) {
+                return;
+            }
             try {
                 JSONObject jo = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
                 TimeUtil.sleep(600 + (long) (Math.random() * 500));
@@ -3724,6 +3731,9 @@ public class AntForestV2 extends ModelTask {
             }
             // 额度异步下发，轮询等它出现；没等到也不打标记，下一轮再来
             for (int round = 0; round < ENERGY_RAIN_GRANT_ROUNDS; round++) {
+                if (TaskCommon.abortLoop()) {
+                    return;
+                }
                 JSONObject jo = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
                 if (MessageUtil.checkResultCode(TAG, jo) && jo.optBoolean("canPlayToday", false)) {
                     drainEnergyRainQuota();
@@ -4670,6 +4680,10 @@ public class AntForestV2 extends ModelTask {
                     String actionName = actionItem.optString("actionName", "");
                     if ("photoguangpan".equals(actionId)) {
                         continue;
+                    }
+                    // 每次打卡前要浏览 30 多秒，几项下来可能跨进只收能量时间
+                    if (TaskCommon.abortLoop()) {
+                        return;
                     }
                     // 打卡前先模拟浏览该行为页面
                     browseDelay();

@@ -28,6 +28,12 @@ public class TimeUtil {
         return false;
     }
 
+    /** 当前时刻 HH:mm，用于日志里说明「现在几点」 */
+    public static String getHourMinute() {
+        return new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                .format(new java.util.Date(System.currentTimeMillis()));
+    }
+
     /**
      * 是否在「生效时间段」内。
      *

@@ -2164,6 +2164,10 @@ public class AntFarm extends ModelTask {
                     Log.i(TAG, "小鸡乐园🎮游玩次数超过上限，本轮停止");
                     break;
                 }
+                // 每轮至少 2 秒，十几轮下来可能跨进只收能量时间
+                if (TaskCommon.abortLoop()) {
+                    return;
+                }
                 try {
                     JSONObject jo = new JSONObject(AntFarmRpcCall.initFarmGame(gameType.name()));
                     if (!MessageUtil.checkMemo(TAG, jo)) {
@@ -2231,6 +2235,10 @@ public class AntFarm extends ModelTask {
                 return;
             }
             for (int i = 0; i < ja.length(); i++) {
+                // 饲料任务几十个、每个都有等待，跨窗口时实时收手
+                if (TaskCommon.abortLoop()) {
+                    return;
+                }
                 jo = ja.optJSONObject(i);
                 if (jo == null) {
                     continue;
