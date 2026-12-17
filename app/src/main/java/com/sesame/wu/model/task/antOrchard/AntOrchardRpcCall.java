@@ -406,6 +406,32 @@ public class AntOrchardRpcCall {
     }
 
 
+    /** 回访奖励接口的固定参数：diversionSource 必须是 patch9Visit，版本号也不能换 */
+    public static final String VISIT_AWARD_VERSION = "20261022.01";
+    public static final String VISIT_AWARD_DIVERSION = "patch9Visit";
+    public static final String VISIT_AWARD_SOURCE = "ch_appcenter__chsub_9patch";
+
+    /**
+     * 探测回访奖励。
+     *
+     * <p>从首页 / 桌面小组件进农场时只发这一条，命中才有奖；探测请求不能带
+     * {@code manualReceive}，带了就等于另一件事。
+     */
+    public static String queryOrchardVisitAward() {
+        String requestData = "[{\"diversionSource\":\"" + VISIT_AWARD_DIVERSION
+                + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\""
+                + VISIT_AWARD_SOURCE + "\",\"version\":\"" + VISIT_AWARD_VERSION + "\"}]";
+        return ApplicationHook.requestString("com.alipay.antorchard.receiveOrchardVisitAward", requestData);
+    }
+
+    /** 需要手动领取时补这一条（带 manualReceive） */
+    public static String receiveOrchardVisitAwardManual() {
+        String requestData = "[{\"diversionSource\":\"" + VISIT_AWARD_DIVERSION + "\",\"manualReceive\":true,"
+                + "\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\""
+                + VISIT_AWARD_SOURCE + "\",\"version\":\"" + VISIT_AWARD_VERSION + "\"}]";
+        return ApplicationHook.requestString("com.alipay.antorchard.receiveOrchardVisitAward", requestData);
+    }
+
     /**
      * 带参数的 orchardSyncIndex（适配第二个文件中的调用）
      * 注意：这里参数被忽略，调用无参版本

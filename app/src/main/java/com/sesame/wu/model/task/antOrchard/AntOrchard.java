@@ -136,6 +136,8 @@ public class AntOrchard extends ModelTask {
     /** 农场里每个任务之间的等待范围（毫秒） */
     private StringModelField executeInterval;
     private BooleanModelField orchardListTask;
+    /** 组件入口的回访奖励 */
+    private BooleanModelField orchardVisitAward;
     private BooleanModelField AutoAntOrchardTaskList;
     private SelectModelField AntOrchardTaskList;
     private BooleanModelField orchardSpreadManure;
@@ -172,6 +174,7 @@ public class AntOrchard extends ModelTask {
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
         modelFields.addField(executeInterval = new StringModelField("executeInterval", "执行间隔(范围)", "500-1500"));
+        modelFields.addField(orchardVisitAward = new BooleanModelField("orchardVisitAward", "农场回访奖励", false));
         modelFields.addField(orchardListTask = new BooleanModelField("orchardListTask", "农场任务", false));
         modelFields.addField(AutoAntOrchardTaskList = new BooleanModelField("AutoAntOrchardTaskList", "农场任务 | 自动黑白名单", true));
         modelFields.addField(AntOrchardTaskList = new SelectModelField("AntOrchardTaskList", "农场任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntOrchardTaskList::getList));
@@ -229,6 +232,11 @@ public class AntOrchard extends ModelTask {
             }
             // 额外信息获取（每日肥料包）
             extraInfoGet();
+
+            // 组件入口的回访奖励，每天一次
+            if (orchardVisitAward.getValue()) {
+                OrchardVisitAward.claim(userId);
+            }
 
             // 执行农场任务
             if (orchardListTask.getValue()) {
