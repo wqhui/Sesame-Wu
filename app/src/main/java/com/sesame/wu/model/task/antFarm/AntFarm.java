@@ -4399,6 +4399,12 @@ public class AntFarm extends ModelTask {
             }
 
             syncAnimalStatus(ownerFarmId);
+            // 先看有没有空位：雇好友鸡那边就是这么判的，NPC 这边漏了，
+            // 满位还硬雇只会拿到「庄园的小鸡太多了」，还会打成一条错误
+            if (3 - animals.length <= 0) {
+                Log.record("雇佣NPC🐤[当前没有空位]，跳过");
+                return;
+            }
             Animal current = findNpcAnimal();
             if (current == null && hiredAnyNpcToday()) {
                 // 雇过却认不出来时打印真实字段：认不出会反复雇佣，最后只会拿到「数量超限」
