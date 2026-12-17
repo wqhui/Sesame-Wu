@@ -146,6 +146,7 @@ public class AntOrchard extends ModelTask {
     /** 本轮 extraInfoGet 拿到的兔子存量快照；-1 表示快照缺失 */
     private static double rabbitAmount = -1;
     private static int rabbitMaxAmount = -1;
+
     private BooleanModelField AutoAntOrchardTaskList;
     private SelectModelField AntOrchardTaskList;
     private BooleanModelField orchardSpreadManure;
@@ -166,6 +167,15 @@ public class AntOrchard extends ModelTask {
     private BooleanModelField assistFriend;
     private SelectModelField assistFriendList;
     private static int fertilizerProgress = 0;
+
+    /** 施肥 219 突破要读它：本赛季已施肥的克数 */
+    public static int getFertilizerProgress() {
+        return fertilizerProgress;
+    }
+
+    public static void setFertilizerProgress(int value) {
+        fertilizerProgress = value;
+    }
     private static final ArrayList<String> enableSceneList = new ArrayList<>();
 
     @Override
