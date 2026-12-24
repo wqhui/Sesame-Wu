@@ -237,6 +237,11 @@ public class Log {
         debugLogger.d(withAccount(s));
     }
 
+    /** 带 tag 的错误日志：新代码习惯带上 source，老代码只有单参版 */
+    public static void error(String tag, String s) {
+        error(tag + ", " + s);
+    }
+
     public static void error(String s) {
         final String msg = "❌ " + s;
         if (com.sesame.wu.data.AppConfig.INSTANCE.getEnableViewErrorLog()) {

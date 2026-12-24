@@ -159,6 +159,11 @@ public class AntMember extends ModelTask {
             "AntMember", "AntMemberTaskList", "会员任务", "游戏中心", "🎮完成", true,
             msg -> Log.member(msg));
 
+    /** 芝麻粒乐游记(alisports sesamedog 活动) */
+    private final SesameLeYouJi sesameLeYouJi = new SesameLeYouJi();
+    /** 赚工分(职业权益中心 job-right-center) */
+    private final ZhuanGongFen zhuanGongFen = new ZhuanGongFen();
+
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
@@ -193,6 +198,11 @@ public class AntMember extends ModelTask {
         modelFields.addField(enableGoldTicket = new BooleanModelField("enableGoldTicket", "黄金票 | 签到", false));
         modelFields.addField(merchantSignIn = new BooleanModelField("merchantSignIn", "商家服务 | 签到", false));
         modelFields.addField(merchantKMDK = new BooleanModelField("merchantKMDK", "商家服务 | 开门打卡", false));
+        sesameLeYouJi.addFields(modelFields);
+        zhuanGongFen.addFields(modelFields);
+        modelFields.bindParent("sesameLeYouJi", "sesameLeYouJiSwitchCity",
+                "sesameLeYouJiDoTask", "sesameLeYouJiMaxForward");
+        modelFields.bindParent("zhuanGongFen", "zhuanGongFenSignIn", "zhuanGongFenInterval");
         return modelFields;
     }
     
@@ -320,6 +330,13 @@ public class AntMember extends ModelTask {
                         MerchantService.merchantKMDK();
                     }
                 }
+            }
+            // 芝麻粒乐游记、赚工分放在最后：长耗时任务不拖住前面的会员功能
+            if (sesameLeYouJi.getEnabledField().getValue()) {
+                sesameLeYouJi.run();
+            }
+            if (zhuanGongFen.getEnabledField().getValue()) {
+                zhuanGongFen.run();
             }
         }
         catch (Throwable t) {

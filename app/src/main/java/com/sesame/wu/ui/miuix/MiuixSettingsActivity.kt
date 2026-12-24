@@ -429,7 +429,10 @@ fun GroupFieldsPage(activity: MiuixSettingsActivity, userId: String?, group: Mod
                                 SmallTitle(text = mc.name ?: "")
                             }
                             mc.fields.values.forEach { field ->
-                                FieldItem(field = field, onSave = { activity.onFieldSaved() })
+                                // 父开关关着的子项不显示：配置项多的时候一堆灰掉的子项很碍眼
+                                if (isFieldVisible(field, mc.fields)) {
+                                    FieldItem(field = field, onSave = { activity.onFieldSaved() })
+                                }
                             }
                         }
                     }
@@ -440,6 +443,26 @@ fun GroupFieldsPage(activity: MiuixSettingsActivity, userId: String?, group: Mod
             }
         }
     }
+}
+
+/**
+ * 字段自身及其所有父项开关都为开时才显示。
+ *
+ * <p>逐级向上查、限制 10 层，避免配置写错形成环时卡死；父项找不到就按显示处理，
+ * 不让一个拼写错误把整页字段藏起来。
+ */
+private fun isFieldVisible(field: ModelField<*>, fields: Map<String, ModelField<*>>): Boolean {
+    var cursor: ModelField<*> = field
+    var depth = 0
+    while (cursor.parentCode != null && depth < 10) {
+        val parent = fields[cursor.parentCode] ?: return true
+        if (parent.value != true) {
+            return false
+        }
+        cursor = parent
+        depth++
+    }
+    return true
 }
 
 @Composable

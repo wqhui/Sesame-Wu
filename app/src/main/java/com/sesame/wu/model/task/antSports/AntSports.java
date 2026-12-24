@@ -160,6 +160,9 @@ public class AntSports extends ModelTask {
         return ModelGroup.SPORTS;
     }
 
+    /** 体育乐游记(alisports dog 活动) */
+    private final SportsLeYouJi sportsLeYouJi = new SportsLeYouJi();
+
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
@@ -213,6 +216,10 @@ public class AntSports extends ModelTask {
         modelFields.addField(WALK_GRID_LIMIT = new IntegerModelField("WALK_GRID_LIMIT", "健康岛 | 使用能量泵剩余能量值(低于该值停止使用)", 10000));
         modelFields.addField(MapListSwitch = new BooleanModelField("MapListSwitch", "健康岛 | 自动切岛", false));
         modelFields.addField(awardspecialActivityReceive = new BooleanModelField("awardspecialActivityReceive", "健康岛 | 领取活动岛奖励", false));
+        sportsLeYouJi.addFields(modelFields);
+        modelFields.bindParent("sportsLeYouJi", "sportsLeYouJiGainPoints",
+                "sportsLeYouJiDoTasks", "sportsLeYouJiSwitchRecord",
+                "sportsLeYouJiMaxTask", "sportsLeYouJiMaxForward");
         return modelFields;
     }
 
@@ -328,6 +335,11 @@ public class AntSports extends ModelTask {
             //if (neverLand.getValue() && checkAuth()) {
             if (neverLand.getValue()) {
                 neverlandrun();
+            }
+
+            // 体育乐游记放在最后：长耗时任务不拖住前面的运动功能
+            if (sportsLeYouJi.getEnabledField().getValue()) {
+                sportsLeYouJi.run();
             }
 
         } catch (Throwable t) {

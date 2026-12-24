@@ -30,6 +30,23 @@ public class ModelField<T> implements Serializable {
     @JsonIgnore
     private String code;
 
+    /**
+     * 父项 code：父开关关闭时这一项在设置页收起。
+     *
+     * <p>为空表示顶级项，一直显示。
+     */
+    private String parentCode;
+
+    // 显式写出来：Kotlin 侧（设置页）要读它，而 Kotlin 编译在 Java 之前，
+    // 看不到 Lombok 生成的 getter，只认源码里写明的方法
+    public String getParentCode() {
+        return parentCode;
+    }
+
+    public void setParentCode(String parentCode) {
+        this.parentCode = parentCode;
+    }
+
     @JsonIgnore
     private String name;
 
