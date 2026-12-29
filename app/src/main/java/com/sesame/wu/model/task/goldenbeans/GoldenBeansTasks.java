@@ -412,10 +412,12 @@ public final class GoldenBeansTasks {
                     int rightsTimesLimit = task.optInt("rightsTimesLimit", 0);
                     int remain = rightsTimesLimit > rightsTimes ? rightsTimesLimit - rightsTimes : 1;
                     boolean anyDone = false;
+                    Outcome outcome = Outcome.RETRY;
                     for (int cnt = 0; cnt < remain; cnt++) {
                         // 最后一档才走列表复核：中间档是"里程碑"语义（列表要打满才变完成），
                         // 按响应推进即可，否则中间档会被判"未完成"、break 掉后续档位
-                        if (!finishTask(entry, taskId, taskName, rightsTimes + cnt, cnt == remain - 1)) {
+                        outcome = finishTask(entry, taskId, taskName, rightsTimes + cnt, cnt == remain - 1);
+                        if (outcome != Outcome.DONE && outcome != Outcome.TRIGGERED) {
                             break; // 做不了就收手，不再空转剩余次数
                         }
                         anyDone = true;
@@ -425,8 +427,12 @@ public final class GoldenBeansTasks {
                         handled++;
                         changed = true;
                     } else {
-                        Log.goldenBeans("金豆[" + entry.alias + "]任务⚠️[" + taskName + "]完成失败["
-                                + (actionType.isEmpty() ? "UNKNOWN" : actionType) + "]");
+                        // 今日已试过（TaskAttemptPolicy 的当日标记已挡下，本轮没发请求）时不再报失败——
+                        // 否则每轮都会重复打一条「完成失败」，把日志刷满
+                        if (outcome != Outcome.TRIED_TODAY && outcome != Outcome.SKIPPED) {
+                            Log.goldenBeans("金豆[" + entry.alias + "]任务⚠️[" + taskName + "]完成失败["
+                                    + (actionType.isEmpty() ? "UNKNOWN" : actionType) + "]");
+                        }
                         unresolved = true;
                     }
                     continue;
@@ -500,11 +506,11 @@ public final class GoldenBeansTasks {
         return upper.contains("ZHIFU") || upper.contains("_PAY");
     }
 
-    private boolean finishTask(GoldenBeansEntry entry, String taskId, String taskName, int stage,
+    private Outcome finishTask(GoldenBeansEntry entry, String taskId, String taskName, int stage,
                                boolean lastStage) {
         if (taskId == null || taskId.isEmpty()) {
             Log.goldenBeans("金豆[" + entry.alias + "]任务⚠️[" + taskName + "]缺少taskId#跳过");
-            return false;
+            return Outcome.UNABLE;
         }
         // 做不了的当天只试一次、临时故障留待下一轮（见 TaskAttemptPolicy）
         // 完成与否一律以任务列表为准（探针 probeGoldenBeansStatus 复核），响应不可信；
@@ -518,10 +524,9 @@ public final class GoldenBeansTasks {
             site = site.withTrustResponse();
         }
         // key 带档位：多次任务每推进一档都是新的尝试，否则后续档位会被当日标记挡下
-        Outcome outcome = TaskAttemptPolicy.handle(
+        return TaskAttemptPolicy.handle(
                 "goldenbeans::" + entry.alias + "/" + taskId + "#" + stage, taskName, null,
                 () -> attemptFinishTask(entry, taskId, taskName), msg -> Log.goldenBeans(msg), site);
-        return outcome == Outcome.DONE || outcome == Outcome.TRIGGERED;
     }
 
     /** 任务提交：做不了的不拉黑、交给兜底方案；其它错误码才算真做不了（仍计入自动拉黑） */
