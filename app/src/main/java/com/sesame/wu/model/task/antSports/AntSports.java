@@ -281,7 +281,7 @@ public class AntSports extends ModelTask {
 
             if (walk.getValue()) {
                 // 刚把步数报上去就立刻开始走线路，节奏上太像机器，先随机停一会儿
-                TimeUtil.sleep(1000L + (long) (Math.random() * 2000L));
+                TimeUtil.sleepRandom();
                 // 走路预算用「真实步数 + 今日已增加」，不再借「额外增加步数」配置：
                 // 这个功能本来就是把步数花在线路图上，按实际步数判断「步数多就多花点」才是原意。
                 // 读不到真实步数时传 0，退化成 walkGo 里的默认开箱步数范围，不影响走路本身。
@@ -1124,7 +1124,7 @@ public class AntSports extends ModelTask {
                 goingPathId = tempPathId;
             }
             // 每轮之间带抖动：固定 1 秒的节拍太规律
-            TimeUtil.sleep(1000L + (long) (Math.random() * 2000L));
+            TimeUtil.sleepRandom();
             if (isNeedJoinNewPath(goingPathId)) {
                 if (walkMinimumCompleteCount.getValue()) {
                     goingPathId = getWalkPathMinCompleteCount();
@@ -1333,7 +1333,7 @@ public class AntSports extends ModelTask {
                 }
                 receiveEvent(treasureBox.optString("boxNo", ""));
                 // 宝箱一次要领好几个，固定 1 秒的节奏太规律
-                TimeUtil.sleep(1000L + (long) (Math.random() * 2000L));
+                TimeUtil.sleepRandom();
             }
         } catch (Throwable t) {
             Log.i(TAG, "openTreasureBox err:");

@@ -844,7 +844,7 @@ public class AntOcean extends ModelTask {
                 return;
             }
             if (cleanFriendOcean(userId)) {
-                TimeUtil.sleep(1000L + (long) (Math.random() * 800L));
+                TimeUtil.sleepRandom();
             }
         } catch (Throwable t) {
             Log.i(TAG, "cleanFriendOcean err:");
@@ -955,14 +955,14 @@ public class AntOcean extends ModelTask {
                     if (!finishOceanTask(jo, rightsTimes)) {
                         continue;
                     }
-                    TimeUtil.sleep(500L + (long) (Math.random() * 600L));
+                    TimeUtil.sleepRandom();
                     receiveTaskAward(sceneCode, taskType, taskTitle);
                     continue;
                 }
                 if (TaskStatus.TODO.name().equals(taskStatus) && !finishOceanTask(jo, rightsTimes)) {
                     continue;
                 }
-                TimeUtil.sleep(500L + (long) (Math.random() * 600L));
+                TimeUtil.sleepRandom();
 
                 receiveTaskAward(sceneCode, taskType, taskTitle);
             }
@@ -1012,7 +1012,7 @@ public class AntOcean extends ModelTask {
     private static void receiveTaskAward(String sceneCode, String taskType, String taskTitle) {
         try {
             JSONObject jo = new JSONObject(AntOceanRpcCall.receiveTaskAward(sceneCode, taskType));
-            TimeUtil.sleep(500L + (long) (Math.random() * 600L));
+            TimeUtil.sleepRandom();
             if (MessageUtil.checkSuccess(TAG, jo)) {
                 String awardCount = jo.optString("incAwardCount");
                 Log.forest("海洋任务🎖️领取[" + taskTitle + "]奖励#获得[" + awardCount + "块拼图]");
@@ -1020,7 +1020,7 @@ public class AntOcean extends ModelTask {
             }
             // 领奖收口：领奖响应不可信（102/限流可能已发放），先按任务列表复核"已领到"，
             // 未确认才交自动拉黑（顺序由 TaskAward 固定，调用点写不反）
-            TimeUtil.sleep(800L + (long) (Math.random() * 700L));
+            TimeUtil.sleepRandom();
             TaskAward.confirmReceivedOrBlackList("海洋任务🎖️领取",
                     k -> probeOceanStatus(sceneCode, taskType), taskTitle, taskTitle,
                     () -> MessageUtil.checkResultCodeAndMarkTaskBlackList("AntOceanAntiepTaskList", taskTitle, jo),
@@ -1158,7 +1158,7 @@ public class AntOcean extends ModelTask {
             String questionId = jo.getString("questionId");
             JSONArray options = jo.getJSONArray("options");
             String answer = options.getString(0);
-            TimeUtil.sleep(500L + (long) (Math.random() * 600L));
+            TimeUtil.sleepRandom();
             jo = new JSONObject(AntOceanRpcCall.submitAnswer(answer, questionId));
             if (MessageUtil.checkResultCode(TAG, jo)) {
                 Log.record("海洋答题成功");
@@ -1187,7 +1187,7 @@ public class AntOcean extends ModelTask {
                 if (!exchangeUniversalPiece(exchangeNum)) {
                     break;
                 }
-                TimeUtil.sleep(1000L + (long) (Math.random() * 800L));
+                TimeUtil.sleepRandom();
                 duplicatePieceNum -= exchangeNum * 10;
             }
         } catch (Throwable t) {
@@ -1291,7 +1291,7 @@ public class AntOcean extends ModelTask {
                 }
             }
             if (useUniversalPiece(assetsDetails, name, holdsNum - assetsDetails.length())) {
-                TimeUtil.sleep(1000L + (long) (Math.random() * 800L));
+                TimeUtil.sleepRandom();
                 return assetsDetails.length();
             }
         } catch (Throwable t) {
@@ -1336,7 +1336,7 @@ public class AntOcean extends ModelTask {
      */
     /** 摸鱼各步之间的随机停顿（600~1500ms），避免固定节奏 */
     private void fishPause() {
-        TimeUtil.sleep(600L + (long) (Math.random() * 900L));
+        TimeUtil.sleepRandom();
     }
 
     private void antfishRun() {

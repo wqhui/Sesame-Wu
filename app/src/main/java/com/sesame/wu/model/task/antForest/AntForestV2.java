@@ -3576,7 +3576,7 @@ public class AntForestV2 extends ModelTask {
     private int startEnergyRain() {
         try {
             JSONObject jo = new JSONObject(AntForestRpcCall.startEnergyRain());
-            TimeUtil.sleep(600 + (long) (Math.random() * 500));
+            TimeUtil.sleepRandom();
             if (!MessageUtil.checkResultCode(TAG, jo)) {
                 return -1;
             }
@@ -3627,7 +3627,7 @@ public class AntForestV2 extends ModelTask {
             }
             try {
                 JSONObject jo = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
-                TimeUtil.sleep(600 + (long) (Math.random() * 500));
+                TimeUtil.sleepRandom();
                 if (!MessageUtil.checkResultCode(TAG, jo) || !jo.optBoolean("canPlayToday", false)) {
                     return;
                 }
@@ -3636,7 +3636,7 @@ public class AntForestV2 extends ModelTask {
                     return;
                 }
                 // 局间留随机间隔：连续开局是最明显的机器节奏
-                TimeUtil.sleep(1000L + (long) (Math.random() * 4000L));
+                TimeUtil.sleepRandom();
             } catch (Throwable th) {
                 Log.i(TAG, "drainEnergyRainQuota err:");
                 Log.printStackTrace(TAG, th);
@@ -3685,12 +3685,12 @@ public class AntForestV2 extends ModelTask {
 
             // 2. 赠送：送出后自己也会得一次，额度同样看 canPlayToday
             JSONObject joEnergyRainHome = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
-            TimeUtil.sleep(600 + (long) (Math.random() * 500));
+            TimeUtil.sleepRandom();
             if (MessageUtil.checkResultCode(TAG, joEnergyRainHome)
                     && joEnergyRainHome.optBoolean("canGrantStatus", false)) {
                 Log.record("有送能量雨的机会");
                 JSONObject joGrantList = new JSONObject(AntForestRpcCall.queryEnergyRainCanGrantList());
-                TimeUtil.sleep(600 + (long) (Math.random() * 500));
+                TimeUtil.sleepRandom();
                 JSONArray grantInfos = joGrantList.optJSONArray("grantInfos");
                 Set<String> set = giveEnergyRainList.getValue();
                 boolean granted = false;
@@ -3705,7 +3705,7 @@ public class AntForestV2 extends ModelTask {
                         continue;
                     }
                     JSONObject joChance = new JSONObject(AntForestRpcCall.grantEnergyRainChance(userId));
-                    TimeUtil.sleep(600 + (long) (Math.random() * 500));
+                    TimeUtil.sleepRandom();
                     granted = true;
                     // 列表里没有可赠送的好友时不赠送
                     if (MessageUtil.checkResultCode(TAG, joChance)) {

@@ -254,6 +254,22 @@ public class TimeUtil {
         }
     }
 
+    /** 默认随机等待下限（毫秒）：没单独配置间隔的地方统一用它 */
+    public static final long DEFAULT_RANDOM_SLEEP_MIN = 1000L;
+
+    /** 默认随机等待上限（毫秒）：实际等待在 [下限, 上限) 内随机 */
+    public static final long DEFAULT_RANDOM_SLEEP_MAX = 4000L;
+
+    /**
+     * 默认随机等待：1000 + random(3000) 毫秒。
+     *
+     * <p>各处没有专门配置的随机等待统一走这里，口径一致，改一处全生效。
+     */
+    public static void sleepRandom() {
+        sleep(DEFAULT_RANDOM_SLEEP_MIN
+                + (long) (Math.random() * (DEFAULT_RANDOM_SLEEP_MAX - DEFAULT_RANDOM_SLEEP_MIN)));
+    }
+
     /**
      * 获取指定时间的周数
      * @param dateTime 时间
