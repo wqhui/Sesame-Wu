@@ -133,6 +133,9 @@ public class goldenbeans extends ModelTask {
                             popupEnabled, taskEnabled)) {
                         taskResolved = false;
                     }
+                    // 两个入口连跑中间不歇，主页查询容易直接被服务端判成「当前网络不可用」
+                    // （限流 13/46/48），这里按配置的间隔歇一下再跑下一个入口
+                    GoldenBeansSupport.pause(interval);
                 }
             }
 
