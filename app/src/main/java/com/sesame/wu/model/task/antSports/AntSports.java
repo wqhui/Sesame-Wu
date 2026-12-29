@@ -51,6 +51,9 @@ import com.sesame.wu.util.idMap.UserIdMap;
 
 public class AntSports extends ModelTask {
 
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "支付宝运动";
+
     private static final String TAG = AntSports.class.getSimpleName();
 
     private BooleanModelField walk;
@@ -259,8 +262,9 @@ public class AntSports extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.other("任务暂停⏸️支付宝运动:当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.other(pause);
             return false;
         }
         return true;
@@ -269,7 +273,7 @@ public class AntSports extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("支付宝运动", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {

@@ -42,6 +42,9 @@ import java.util.Objects;
 import java.util.Set;
 
 public class AntMember extends ModelTask {
+
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "蚂蚁会员";
     private static final String TAG = AntMember.class.getSimpleName();
 
     // Sesame-AG 风格：芝麻炼金攒粒任务默认黑名单
@@ -208,8 +211,9 @@ public class AntMember extends ModelTask {
     
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.member("任务暂停⏸️蚂蚁会员:当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.member(pause);
             return false;
         }
         return true;
@@ -218,7 +222,7 @@ public class AntMember extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，执行中再挡一次，避免暂停日志之后流程还继续
-        if (TaskCommon.skipModuleThisRound("蚂蚁会员", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {
@@ -270,7 +274,7 @@ public class AntMember extends ModelTask {
                 CheckInTaskRpcManager();
                 collectSesame();
             }
-            if (!TaskCommon.IS_ENERGY_TIME && enableSesameAlchemy.getValue()) {
+            if (enableSesameAlchemy.getValue()) {
                 doSesameAlchemy();
             }
             

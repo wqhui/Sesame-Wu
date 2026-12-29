@@ -42,6 +42,9 @@ import java.util.concurrent.TimeUnit;
  * @since 2023/08/01
  */
 public class AntOcean extends ModelTask {
+
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "神奇海洋";
     private static final String TAG = AntOcean.class.getSimpleName();
 
     /**
@@ -108,8 +111,9 @@ public class AntOcean extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.forest("任务暂停⏸️神奇海洋:当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, queryTaskListTimeRange.getValue());
+        if (pause != null) {
+            Log.forest(pause);
             return false;
         }
         return true;
@@ -119,7 +123,7 @@ public class AntOcean extends ModelTask {
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次。
         // 海洋的生效时间在入口统一判断，这样清理海域、万能拼图、潘多拉这些子功能也一并受限
-        if (TaskCommon.skipModuleThisRound("神奇海洋", queryTaskListTimeRange.getValue())) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, queryTaskListTimeRange.getValue())) {
             return;
         }
         try {
@@ -159,9 +163,8 @@ public class AntOcean extends ModelTask {
             //添加蹲点清理自己海洋
             autocleanOcean(UserIdMap.getCurrentUid());
 
-            // 神秘海洋（摸鱼）功能：只收能量时间不做
-            // 生效时间已由入口统一判断，这里只留功能开关
-            if (!TaskCommon.IS_ENERGY_TIME && antfishEnable.getValue()) {
+            // 生效时间与只收能量时间由入口统一判断，这里只留功能开关
+            if (antfishEnable.getValue()) {
                 antfishRun();
             }
 
@@ -320,6 +323,10 @@ public class AntOcean extends ModelTask {
     }
 
     private void queryHomePage() {
+        // 蹲点清理是排在线程池里的子任务，不经过 run() 入口，这里自己再挡一次生效时间
+        if (!TimeUtil.isInTimeWindow(queryTaskListTimeRange.getValue())) {
+            return;
+        }
         try {
             JSONObject joHomePage = new JSONObject(AntOceanRpcCall.queryHomePage());
             if (!MessageUtil.checkResultCode(TAG, joHomePage)) {

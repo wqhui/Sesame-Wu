@@ -36,6 +36,9 @@ import com.sesame.wu.util.Status;
  */
 public class YouthPrivilege extends ModelTask {
 
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "青春特权";
+
     private static final String TAG = YouthPrivilege.class.getSimpleName();
 
     private static final String PREFIX = "青春特权🌸";
@@ -108,8 +111,9 @@ public class YouthPrivilege extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.member(PREFIX + "任务暂停⏸️当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.member(pause);
             return false;
         }
         return true;
@@ -118,7 +122,7 @@ public class YouthPrivilege extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("青春特权", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {

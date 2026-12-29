@@ -26,17 +26,32 @@ public class TaskCommon {
      * @param module     模块名（用于日志）
      * @param timeWindow 模块生效时间段；传 null 表示该模块不限制时间
      */
-    public static boolean skipModuleThisRound(String module, String timeWindow) {
+    /**
+     * 本轮该不该跳过这个模块；返回暂停原因，null 表示放行。
+     *
+     * <p>仅收能量时间与模块自己的生效时间段都在这里判，措辞也在这里定，
+     * 调用方只负责决定这条日志写到哪个出口——check() 用模块自己的日志，
+     * run() 入口用运行日志。
+     */
+    public static String pauseReason(String module, String timeWindow) {
         if (isEnergyTime()) {
-            Log.record("任务暂停⏸️" + module + ":当前为只收能量时间");
-            return true;
+            return "任务暂停⏸️" + module + ":当前为仅收能量时间";
         }
         if (timeWindow != null && !TimeUtil.isInTimeWindow(timeWindow)) {
-            Log.record("任务暂停⏸️" + module + ":不在生效时间[" + timeWindow + "]"
-                    + "，当前 " + TimeUtil.getHourMinute() + "，本轮跳过");
-            return true;
+            return "任务暂停⏸️" + module + ":不在生效时间[" + timeWindow + "]"
+                    + "，当前 " + TimeUtil.getHourMinute() + "，本轮跳过";
         }
-        return false;
+        return null;
+    }
+
+    /** 同 {@link #pauseReason}，命中就写一条运行日志 */
+    public static boolean skipModuleThisRound(String module, String timeWindow) {
+        String reason = pauseReason(module, timeWindow);
+        if (reason == null) {
+            return false;
+        }
+        Log.record(reason);
+        return true;
     }
 
     /**

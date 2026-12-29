@@ -41,6 +41,9 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 public class AntFarm extends ModelTask {
+
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "蚂蚁庄园";
     private static final String TAG = AntFarm.class.getSimpleName();
 
     /** 亲密家庭成员上限，满员后不再提交分享邀请 */
@@ -317,8 +320,9 @@ public class AntFarm extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.farm("任务暂停⏸️蚂蚁庄园:当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.farm(pause);
             return false;
         }
         return true;
@@ -327,7 +331,7 @@ public class AntFarm extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("蚂蚁庄园", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {
@@ -4023,8 +4027,8 @@ public class AntFarm extends ModelTask {
             JSONObject jo = new JSONObject(AntFarmRpcCall.queryDrawMachineActivity(otherScenes, scene));
             int drawTimes = jo.optInt("drawTimes", 0);
             for (int i = 0; i < drawTimes; i++) {
-                if (TaskCommon.IS_ENERGY_TIME) {
-                    Log.farm("抽抽乐⏸️进入只收能量时间，剩余抽奖留到明天");
+                if (TaskCommon.abortLoop()) {
+                    Log.farm("抽抽乐⏸️进入仅收能量时间，剩余抽奖留到明天");
                     return;
                 }
                 if (!drawMachine(scene)) {
@@ -4052,8 +4056,8 @@ public class AntFarm extends ModelTask {
             int received = 0, finished = 0, todo = 0, todoDone = 0, todoSkipped = 0;
             for (int i = 0; i < farmTaskList.length(); i++) {
                 // 这个循环一轮可能跑好几分钟，跨进只收能量时间要立刻收手
-                if (TaskCommon.IS_ENERGY_TIME) {
-                    Log.farm("抽抽乐⏸️进入只收能量时间，剩余任务留到明天");
+                if (TaskCommon.abortLoop()) {
+                    Log.farm("抽抽乐⏸️进入仅收能量时间，剩余任务留到明天");
                     return;
                 }
                 jo = farmTaskList.optJSONObject(i);

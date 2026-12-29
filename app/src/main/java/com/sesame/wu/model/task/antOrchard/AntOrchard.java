@@ -56,6 +56,9 @@ import android.content.Context;
 import android.content.Intent;
 
 public class AntOrchard extends ModelTask {
+
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "芭芭农场";
     private static final String TAG = "AntOrchard";
 
     /**
@@ -276,10 +279,9 @@ public class AntOrchard extends ModelTask {
 
     @Override
     public Boolean check() {
-        // 假设TaskCommon.IS_ENERGY_TIME存在
-        // 如果没有这个字段，可以注释掉或创建
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.farm("任务暂停⏸️芭芭农场:当前为只收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.farm(pause);
             return false;
         }
         return true;
@@ -288,7 +290,7 @@ public class AntOrchard extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("芭芭农场", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {

@@ -32,6 +32,9 @@ import com.sesame.wu.util.idMap.UserIdMap;
  */
 public class AntForestPatrol extends ModelTask {
 
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "森林巡护";
+
     private static final String TAG = AntForestPatrol.class.getSimpleName();
     private static final String PREFIX = "森林巡护🦌";
     private static final String CREATURE_STATUS_USING = "using";
@@ -74,9 +77,9 @@ public class AntForestPatrol extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            // 与其他模块一致：「任务暂停」属于用户可见状态，进业务日志而非仅运行日志
-            Log.forest(PREFIX + "任务暂停⏸️当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.forest(pause);
             return false;
         }
         return true;
@@ -85,7 +88,7 @@ public class AntForestPatrol extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("森林巡护", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {

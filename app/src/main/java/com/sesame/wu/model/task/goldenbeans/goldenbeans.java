@@ -28,6 +28,9 @@ import com.sesame.wu.util.Status;
  */
 public class goldenbeans extends ModelTask {
 
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "金豆夺宝";
+
     /** 任务黑白名单初始化标记 */
     private static final String FLAG_BLACKLIST_INIT = "BlackList::initGoldenBeans";
 
@@ -79,8 +82,9 @@ public class goldenbeans extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (TaskCommon.IS_ENERGY_TIME) {
-            Log.goldenBeans("任务暂停⏸️金豆夺宝:当前为仅收能量时间");
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.goldenBeans(pause);
             return false;
         }
         return true;
@@ -89,7 +93,7 @@ public class goldenbeans extends ModelTask {
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("金豆", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {

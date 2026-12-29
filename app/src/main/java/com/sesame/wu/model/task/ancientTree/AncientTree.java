@@ -20,6 +20,9 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 
 public class AncientTree extends ModelTask {
+
+    /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
+    private static final String MODULE_NAME = "古树保护";
     private static final String TAG = AncientTree.class.getSimpleName();
 
     @Override
@@ -47,23 +50,29 @@ public class AncientTree extends ModelTask {
 
     @Override
     public Boolean check() {
-        if (!TaskCommon.IS_ENERGY_TIME && TaskCommon.IS_AFTER_8AM) {
-            if (!ancientTreeOnlyWeek.getValue()) {
-                return true;
-            }
-            // 星期用系统常量判定：原先按 "星期一" 这类本地化文本比较，非中文系统下永远匹配不上，
-            // 勾选后功能等于永久关闭
-            int dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
-            return dayOfWeek == Calendar.MONDAY
-                    || dayOfWeek == Calendar.WEDNESDAY
-                    || dayOfWeek == Calendar.FRIDAY;
-        } return false;
+        String pause = TaskCommon.pauseReason(MODULE_NAME, null);
+        if (pause != null) {
+            Log.other(pause);
+            return false;
+        }
+        if (!TaskCommon.IS_AFTER_8AM) {
+            return false;
+        }
+        if (!ancientTreeOnlyWeek.getValue()) {
+            return true;
+        }
+        // 星期用系统常量判定：原先按 "星期一" 这类本地化文本比较，非中文系统下永远匹配不上，
+        // 勾选后功能等于永久关闭
+        int dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+        return dayOfWeek == Calendar.MONDAY
+                || dayOfWeek == Calendar.WEDNESDAY
+                || dayOfWeek == Calendar.FRIDAY;
     }
 
     @Override
     public void run() {
         // 保底：check() 只挡 startTask，本轮若在窗口开始前已启动，这里再挡一次
-        if (TaskCommon.skipModuleThisRound("古树保护", null)) {
+        if (TaskCommon.skipModuleThisRound(MODULE_NAME, null)) {
             return;
         }
         try {
