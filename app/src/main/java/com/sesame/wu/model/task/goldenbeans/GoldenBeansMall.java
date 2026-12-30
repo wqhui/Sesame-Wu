@@ -35,15 +35,16 @@ public final class GoldenBeansMall {
     /** 同步候选并兑换已勾选的商品；列表无条件同步，兑换受开关控制 */
     public static boolean run(int interval, Map<String, Integer> selected, boolean exchangeEnabled) {
         try {
-            // 当天勾选项已全部兑完：不再请求商城列表与兑换，省请求
-            if (Status.hasFlagToday(FLAG_ALL_DONE)) {
-                return true;
-            }
             JSONArray items = fetchItems(interval);
             if (items == null) {
                 return false;
             }
             int added = syncCatalogue(items);
+            // 列表已无条件同步，再判断是否跳过兑换；
+            // 当天勾选/限次/新品变化时仍能同步到候选项
+            if (Status.hasFlagToday(FLAG_ALL_DONE)) {
+                return true;
+            }
             // 兑换关闭 / 未勾选权益都是用户配置的稳定状态，每轮相同；静默（列表已同步，供配置页勾选）
             if (!exchangeEnabled) {
                 return true;

@@ -184,7 +184,7 @@ class MiuixMainActivity : MiuixBaseActivity() {
             if (RunType.DISABLE == ViewAppInfo.getRunType()) {
                 handler.postDelayed(titleRunner, 3000)
                 try {
-                    sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.status"))
+                    sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.status").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
                 } catch (th: Throwable) {
                     Log.i("view sendBroadcast status err:")
                     Log.printStackTrace(th)
@@ -211,7 +211,7 @@ class MiuixMainActivity : MiuixBaseActivity() {
     fun sendStatus() {
         try {
             isClick = true
-            sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.status"))
+            sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.status").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
         } catch (th: Throwable) {
             Log.i("view sendBroadcast status err:")
             Log.printStackTrace(th)
@@ -226,7 +226,7 @@ class MiuixMainActivity : MiuixBaseActivity() {
      */
     fun broadcastReloadConfig() {
         try {
-            sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.reloadConfig"))
+            sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.reloadConfig").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
         } catch (th: Throwable) {
             Log.i("view sendBroadcast reloadConfig err:")
             Log.printStackTrace(th)
@@ -883,6 +883,7 @@ fun ConfigTab(activity: MiuixMainActivity) {
                     try {
                         val intent = Intent("com.eg.android.AlipayGphone.sesame.restart")
                         intent.putExtra("userId", selectedUserId)
+                        intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                         context.sendBroadcast(intent)
                     } catch (th: Throwable) {
                         Log.printStackTrace(th)

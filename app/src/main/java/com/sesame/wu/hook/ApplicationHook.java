@@ -1286,7 +1286,7 @@ public class ApplicationHook {
 
     public static void restartByBroadcast() {
         try {
-            context.sendBroadcast(new Intent("com.eg.android.AlipayGphone.sesame.restart"));
+            context.sendBroadcast(new Intent("com.eg.android.AlipayGphone.sesame.restart").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES));
         } catch (Throwable th) {
             Log.i(TAG, "sesame sendBroadcast restart err:");
             Log.printStackTrace(TAG, th);

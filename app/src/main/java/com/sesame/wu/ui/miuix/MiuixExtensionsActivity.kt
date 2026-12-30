@@ -51,6 +51,7 @@ class MiuixExtensionsActivity : MiuixBaseActivity() {
         intent.putExtra("type", type)
         intent.putExtra("method", method)
         intent.putExtra("data", data)
+        intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
         sendBroadcast(intent)
     }
 }

@@ -81,6 +81,7 @@ public final class GoldenBeansGameCenter {
 
                 // 宝箱额度已满：不再上报，直接结束（避免把所有游戏逐个跑一遍）
                 if (quotaLimit > 0 && usedQuota >= quotaLimit) {
+                    Status.flagToday(FLAG_GAME_CENTER_DONE);
                     Log.goldenBeans("金豆乐园🎮宝箱已满[" + usedQuota + "/" + quotaLimit + "]#不再上报");
                     return true;
                 }
@@ -172,8 +173,9 @@ public final class GoldenBeansGameCenter {
                     continue;
                 }
                 Status.flagToday(skipFlag(candidate));
-                Log.record("金豆乐园⚠️[" + gameTask.getTitle() + "]状态未推进#今日不再尝试");
-                return false;
+                Log.record("金豆乐园⚠️[" + gameTask.getTitle() + "]状态未推进#今日不再尝试该游戏");
+                // 单款不推进只跳过该款、继续尝试其它款；原先直接 return 会中断整轮
+                continue;
             }
             Log.record("金豆乐园⚠️达到收敛轮次上限[" + MAX_ROUND + "]");
             return false;

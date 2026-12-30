@@ -2,6 +2,9 @@ package com.sesame.wu.data;
 
 import com.sesame.wu.entity.AlipayAntMemberAdTaskList;
 import com.sesame.wu.entity.AlipayAntMemberTaskList;
+import com.sesame.wu.entity.AlipayGoldTicketTaskList;
+import com.sesame.wu.entity.AlipayGoldenBeansMallItem;
+import com.sesame.wu.entity.AlipayWelfareFundTaskList;
 import com.sesame.wu.util.FileUtil;
 import com.sesame.wu.util.StringUtil;
 import com.sesame.wu.util.idMap.AlchemyAutoBlacklistMap;
@@ -23,7 +26,10 @@ import com.sesame.wu.util.idMap.BeachIdMap;
 import com.sesame.wu.util.idMap.CooperationIdMap;
 import com.sesame.wu.util.idMap.FarmOrnamentsIdMap;
 import com.sesame.wu.util.idMap.GameCenterMallItemMap;
+import com.sesame.wu.util.idMap.GoldenBeansMallItemMap;
 import com.sesame.wu.util.idMap.GoldenBeansTaskListMap;
+import com.sesame.wu.util.idMap.GoldTicketTaskListMap;
+import com.sesame.wu.util.idMap.WelfareFundTaskListMap;
 import com.sesame.wu.util.idMap.MarathonIdMap;
 import com.sesame.wu.util.idMap.MemberBenefitIdMap;
 import com.sesame.wu.util.idMap.MemberCreditSesameTaskListMap;
@@ -88,6 +94,13 @@ public final class ConfigPreload {
         AntMemberAdTaskListMap.load();
         AlipayAntMemberAdTaskList.clear();
         GoldenBeansTaskListMap.load();
+        GoldenBeansMallItemMap.load();
+        // 候选实体的静态缓存是注入进程写的，App 进程必须清一次才会重建
+        AlipayGoldenBeansMallItem.clear();
+        WelfareFundTaskListMap.load();
+        AlipayWelfareFundTaskList.clear();
+        GoldTicketTaskListMap.load();
+        AlipayGoldTicketTaskList.clear();
         ConfigV2.load(userId);
     }
 

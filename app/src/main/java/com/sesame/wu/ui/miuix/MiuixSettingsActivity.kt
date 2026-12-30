@@ -209,6 +209,7 @@ class MiuixSettingsActivity : MiuixBaseActivity() {
             if (!StringUtil.isEmpty(userId)) {
                 intent.putExtra("userId", userId)
             }
+            intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             sendBroadcast(intent)
         } catch (th: Throwable) {
             Log.printStackTrace(th)
@@ -248,6 +249,7 @@ fun SettingsContent(activity: MiuixSettingsActivity, userId: String?) {
                     try {
                         val intent = Intent("com.eg.android.AlipayGphone.sesame.restart")
                         intent.putExtra("userId", userId)
+                        intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                         context.sendBroadcast(intent)
                     } catch (th: Throwable) {
                         Log.printStackTrace(th)
@@ -487,7 +489,7 @@ fun FieldItem(field: ModelField<*>, onSave: () -> Unit) {
                         // 通知支付宝进程重载共享配置,否则只是把 appConfig.json 落盘,
                         // 注入进程内存里的 AppConfig.INSTANCE 仍是旧值,抓包日志依旧为空
                         try {
-                            context.sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.reloadConfig"))
+                            context.sendBroadcast(Intent("com.eg.android.AlipayGphone.sesame.reloadConfig").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
                         } catch (th: Throwable) {
                             Log.printStackTrace(th)
                         }
