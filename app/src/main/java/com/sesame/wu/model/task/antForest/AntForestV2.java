@@ -4286,7 +4286,10 @@ public class AntForestV2 extends ModelTask {
         try {
             if (continuousUseCardOptions.getValue().contains(propGroupType)) {
                 long continuousUseCardSecond = continuousUseCardCheak(propGroupType);
-                if (continuousUseCardSecond >= 0) {
+                // 未使用/已过期（==0）需新开；shield 且在用且剩余<阈值（>0）需续用延长；
+                // 其余（-1 充足，或非保护罩在用中）不处理——避免生效中重复消耗多张卡片
+                if (continuousUseCardSecond == 0
+                        || ("shield".equals(propGroupType) && continuousUseCardSecond > 0)) {
                     TimeUtil.sleep(500);
                     JSONObject rightCard = chooseContinuousLIMITTIMECard(propGroupType);
                     if (rightCard == null) {
@@ -4379,7 +4382,6 @@ public class AntForestV2 extends ModelTask {
     private long continuousUseCardCheak(String propGroupType) {
         try {
             JSONObject joMiscHomes = new JSONObject(AntForestRpcCall.queryMiscInfo());
-            System.out.println(joMiscHomes);
             if (!MessageUtil.checkResultCode(TAG, joMiscHomes)) {
                 return -1;
             }
@@ -4390,15 +4392,16 @@ public class AntForestV2 extends ModelTask {
             // 这两层原来也是 getJSONObject，改成 opt 后必须补判空，否则 NPE
             JSONObject combineHandlerVOMap = joMiscHomes.optJSONObject("combineHandlerVOMap");
             if (combineHandlerVOMap == null || !combineHandlerVOMap.has("usingProp")) {
-                return -1;
+                // 当前没有任何道具在使用：保护罩要能从头用一张，其余道具维持原行为（不可用）
+                return canStartWhenNotInUse(propGroupType) ? shieldFallback(now) : -1;
             }
             JSONObject usingProp = combineHandlerVOMap.optJSONObject("usingProp");
             if (usingProp == null || !usingProp.has("userPropVOS")) {
-                return -1;
+                return canStartWhenNotInUse(propGroupType) ? shieldFallback(now) : -1;
             }
             JSONArray userPropVOS = usingProp.optJSONArray("userPropVOS");
             if (userPropVOS == null) {
-                return 0;
+                return canStartWhenNotInUse(propGroupType) ? shieldFallback(now) : 0;
             }
             for (int i = 0; i < userPropVOS.length(); i++) {
                 JSONObject userPropVO = userPropVOS.optJSONObject(i);
@@ -4411,7 +4414,7 @@ public class AntForestV2 extends ModelTask {
                     long duringTime = endTime - now;
                     if (duringTime < 0) {
                         // 用过的道具已过期（接口里仍留着这条记录）：保护罩应重新启用一张
-                        return "shield".equals(propGroupType) ? 0 : -1;
+                        return canStartWhenNotInUse(propGroupType) ? 0 : -1;
                     }
                     switch (propGroupType) {
                         case "doubleClick":
@@ -4446,12 +4449,66 @@ public class AntForestV2 extends ModelTask {
                     }
                 }
             }
-            return 0;
+            // usingProp 列表不含该道具（保护罩不在其中），改按主页真实到期时间判断
+            return canStartWhenNotInUse(propGroupType) ? shieldFallback(now) : 0;
         } catch (Throwable th) {
             Log.i(TAG, "useDoubleCard err:");
             Log.printStackTrace(TAG, th);
         }
         return -1;
+    }
+
+    /**
+     * 该道具类型「当前没在使用（接口没出现/已过期）」时是否应再启用一张新的。
+     * <p>只有保护罩需要：过期后必须再动一张，否则等于没保护。其余道具维持原行为
+     * （双击卡/倍率卡按阈值接续，改动会额外消耗道具）。
+     */
+    private static boolean canStartWhenNotInUse(String propGroupType) {
+        return "shield".equals(propGroupType);
+    }
+
+    /**
+     * 保护罩在道具接口里查不到时的兜底：按个人主页的到期时间判断是否续用
+     * （返回值同 {@link #continuousUseCardCheak}：-1 不可用 / 0 无保护可用 / >0 剩余毫秒）。
+     */
+    private long shieldFallback(long now) {
+        long duringTime = queryShieldEndTime() - now;
+        if (duringTime <= 0) {
+            return 0;
+        }
+        return duringTime / (1000 * 60) < 60 * continuousUseShieldHour.getValue() ? duringTime : -1;
+    }
+
+    /**
+     * 保护罩的真实到期时间（毫秒），未在保护中返回 0。
+     * <p>{@code queryMiscInfo} 的 usingProp 不含 shield，只能从个人主页的在用道具取。
+     */
+    private long queryShieldEndTime() {
+        try {
+            JSONObject joHomePage = querySelfHome();
+            if (joHomePage == null) {
+                return 0;
+            }
+            JSONArray ja = joHomePage.optJSONArray("loginUserUsingPropNew");
+            if (ja == null || ja.length() == 0) {
+                ja = joHomePage.optJSONArray("usingUserPropsNew");
+            }
+            if (ja == null) {
+                return 0;
+            }
+            long endTime = 0;
+            for (int i = 0; i < ja.length(); i++) {
+                JSONObject prop = ja.optJSONObject(i);
+                if (prop != null && "shield".equals(prop.optString("propGroup"))) {
+                    endTime = Math.max(endTime, prop.optLong("endTime"));
+                }
+            }
+            return endTime;
+        } catch (Throwable th) {
+            Log.i(TAG, "queryShieldEndTime err:");
+            Log.printStackTrace(TAG, th);
+        }
+        return 0;
     }
 
     private String useRobExpandCardFactor() {
