@@ -42,7 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-public class AntMember extends ModelTask {
+public class AntMember extends BaseAntMember {
 
     /** 日志里的模块名：check() 与 run() 入口共用，避免两处叫法不一致 */
     private static final String MODULE_NAME = "蚂蚁会员";
@@ -70,31 +70,8 @@ public class AntMember extends ModelTask {
     /** 游戏中心宝箱每日上限（首页 {@code taskModule.dailyTaskCertCntUpperLimit} 的兜底值）。 */
     private static final int GAME_CENTER_CERT_LIMIT = 30;
 
-    /** 会员签到页任务最多翻多少页：只防服务端 pageNo 不生效时死循环。 */
-    private static final int MAX_SIGN_PAGE = 8;
     /** 游戏中心证书列表翻页上限：服务端恒回 hasNextPage=true 时原实现会无限翻页 */
     private static final int MAX_POINT_CERT_PAGE = 30;
-
-    /**
-     * 当日任务列表「连续」取不到到上限：置当日标记，后续轮次不再请求，避免反复触发加重风控。
-     * <p>原先单次失败就置位，一次网络抖动或服务端繁忙(102)就让会员任务整天停摆；
-     * 改为累计到 {@link #MAX_FETCH_FAILURES} 次才停手，既给临时失败留重试机会，也不至于一直撞风控。
-     */
-    private static final String FLAG_SIGN_PAGE_TASK_FAILED = "AntMember::signPageTaskListFailed";
-
-    /** 当日取数失败计数：连续失败到上限才落上面的标记，一次抖动不再废掉整天 */
-    private static final String INT_FLAG_SIGN_PAGE_FETCH_FAIL = "AntMember::signPageTaskListFetchFail";
-    private static final int MAX_FETCH_FAILURES = 3;
-
-    /**
-     * 可领任务列表独自的限流标记：与签到页列表分开。
-     * <p>两个接口各自限流，「可领任务」列表是浏览任务的另一来源，
-     * 不能因为签到页列表被限流就整体跳过（原先两者共用一个标记，一个挂两个都停）。
-     */
-    private static final String FLAG_QUERY_ALL_TASK_FAILED = "AntMember::queryAllStatusTaskListFailed";
-
-    /** 列表重拉上限：任务上报成功但服务端状态不前进时，最多再拉几遍，防止无界重拉刷风控 */
-    private static final int MAX_RECHECK_ROUNDS = 3;
 
     /**
      * 会员权益导航分类码，取值与顺序对齐 Sesame-AG 49dd3818 的
@@ -123,9 +100,9 @@ public class AntMember extends ModelTask {
     private BooleanModelField AutoAntMemberTaskList;
     private SelectModelField AntMemberTaskList;
     private BooleanModelField enableAdTask;
+    private BooleanModelField AutoAntMemberAdTaskList;
     private SelectModelField AntMemberAdTaskList;
     private BooleanModelField memberSign;
-    private BooleanModelField memberSignPageTask;              // 会员积分 | 签到页任务
     private BooleanModelField memberPointExchangeBenefit;
     private SelectModelField memberPointExchangeBenefitList;
     
@@ -155,15 +132,6 @@ public class AntMember extends ModelTask {
     /** 备用接口同轮待核对（见 TaskAlternative.verify） */
     private static final Map<String, String> pendingVerifyTasks = new LinkedHashMap<>();
 
-    /**
-     * 本轮已经尝试过的广告任务名。
-     *
-     * <p>广告任务有两个来源（签到页任务列表、「可领任务列表」），同一轮里两条链会给出同一批任务。
-     * 不去重就会对同一个广告任务重复「申请 → 干等浏览时长 → 完成」，白等一次 15 秒。
-     * 每轮 run() 开头清空：跨轮不共享，失败了下一轮该重试还是重试。
-     */
-    private final Set<String> adTaskTriedThisRun = new HashSet<>();
-
     /** 同轮核对配置（见 TaskAlternative.verify） */
     private static final TaskAlternative.VerifyConfig VERIFY_CFG = new TaskAlternative.VerifyConfig(
             "AntMember", "AntMemberTaskList", "会员任务", "游戏中心", "🎮完成", true,
@@ -177,19 +145,13 @@ public class AntMember extends ModelTask {
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
-        modelFields.addField(AntMemberTask = new BooleanModelField("AntMemberTask", "会员任务", false));
-        modelFields.addField(AutoAntMemberTaskList = new BooleanModelField("AutoAntMemberTaskList", "会员任务 | 自动黑白名单", true));
-        modelFields.addField(AntMemberTaskList = new SelectModelField("AntMemberTaskList", "会员任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntMemberTaskList::getList));
-        // 会员广告任务：独立开关 + 独立黑名单，与会员任务互不干扰（共用取数、各自过滤）。
-        // 广告任务每个至少浏览 15 秒、收益只是积分，M 那边也是默认关闭。
-        modelFields.addField(enableAdTask = new BooleanModelField("AntMemberAdTask", "会员广告任务", false));
-        // 广告任务的候选来自独立映射表：与会员任务共用一份时，
-        // 无论哪一方先保存都会把另一方的候选整份覆盖，广告下拉框里选不到真正的广告任务
-        modelFields.addField(AntMemberAdTaskList = new SelectModelField("AntMemberAdTaskList", "会员广告任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntMemberAdTaskList::getList));
+        modelFields.addField(AntMemberTask = new BooleanModelField("AntMemberTask", "会员任务（新版）", false));
+        modelFields.addField(AutoAntMemberTaskList = new BooleanModelField("AutoAntMemberTaskList", "会员任务（新版） | 自动黑白名单", true));
+        modelFields.addField(AntMemberTaskList = new SelectModelField("AntMemberTaskList", "会员任务（新版） | 黑名单列表", new LinkedHashSet<>(), AlipayAntMemberTaskList::getList));
+        modelFields.addField(enableAdTask = new BooleanModelField("AntMemberAdTask", "会员任务（旧版）", false));
+        modelFields.addField(AutoAntMemberAdTaskList = new BooleanModelField("AutoAntMemberAdTaskList", "会员任务（旧版） | 自动黑白名单", true));
+        modelFields.addField(AntMemberAdTaskList = new SelectModelField("AntMemberAdTaskList", "会员任务（旧版） | 黑名单列表", new LinkedHashSet<>(), AlipayAntMemberAdTaskList::getList));
         modelFields.addField(memberSign = new BooleanModelField("memberSign", "会员签到", false));
-        // 签到页任务：默认开，对齐 Sesame-M 的既有行为（M 一直是启用状态）；
-        // 独立成开关是为了万一它触发风控时能单独关掉，不影响「会员任务」的其它分支
-        modelFields.addField(memberSignPageTask = new BooleanModelField("memberSignPageTask", "会员积分 | 签到页任务", true));
         modelFields.addField(memberPointExchangeBenefit = new BooleanModelField("memberPointExchangeBenefit", "会员积分 | 兑换权益", false));
         modelFields.addField(memberPointExchangeBenefitList = new SelectModelField("memberPointExchangeBenefitList", "会员积分 | 权益列表", new LinkedHashSet<>(), MemberBenefit::getList));
         modelFields.addField(collectSesame = new BooleanModelField("collectSesame", "芝麻粒 | 领取", false));
@@ -238,45 +200,57 @@ public class AntMember extends ModelTask {
             return;
         }
         try {
-            // 新一轮开始：清掉「本轮已试」去重表。它只在同一轮内有效，
-            // 不清就会让上一轮试过的广告任务在这一轮被当成已试而跳过，等于永久不再重试。
-            adTaskTriedThisRun.clear();
+            // 映射是进程内存态，重启后为空，每轮先按账号载入（当天不会重复拉列表）
+            AntMemberTaskListMap.load();
+            AntMemberAdTaskListMap.load();
             //初始任务列表
             if (!Status.hasFlagToday("BlackList::initMember")) {
-                initMemberTaskListMap(AutoAntMemberTaskList.getValue(), AutoMemberCreditSesameTaskList.getValue(), AntMemberTask.getValue(), collectSesame.getValue());
+                initMemberTaskListMap(AutoAntMemberTaskList.getValue(), AutoMemberCreditSesameTaskList.getValue(),
+                        AntMemberTask.getValue() || enableAdTask.getValue(), collectSesame.getValue());
                 Status.flagToday("BlackList::initMember");
             }
             else if (AntMemberTaskListMap.getMap().isEmpty() && !Status.hasFlagToday("BlackList::initMemberRecover")) {
                 // 当天已初始化过、映射却为空：多半是初始化时取数失败。补拉一次，
                 // 否则配置页的会员任务候选一整天都是空的（用户看不到、也加不进黑名单）。
                 Status.flagToday("BlackList::initMemberRecover");
-                initMemberTaskListMap(AutoAntMemberTaskList.getValue(), AutoMemberCreditSesameTaskList.getValue(), AntMemberTask.getValue(), collectSesame.getValue());
+                initMemberTaskListMap(AutoAntMemberTaskList.getValue(), AutoMemberCreditSesameTaskList.getValue(),
+                        AntMemberTask.getValue() || enableAdTask.getValue(), collectSesame.getValue());
             }
             
             if (memberSign.getValue()) {
                 memberSign();
             }
 
-            // 广告任务是在「会员任务」分支内部通过签到页/可领任务列表取到的：
-            // 只开「会员广告任务」不会执行任何东西。这条每天提示一次，让「为什么没跑」能自查
-            if (enableAdTask.getValue() && !AntMemberTask.getValue()) {
-                logSkipOnce("antmember::adWithoutMemberTask",
-                        labelFor(true) + "⏭️跳过#「会员任务」未开启，广告任务不会被查询执行");
-            }
-
             if (AntMemberTask.getValue()) {
-                queryPointCert(1, 8);
-                // 签到页任务（原先是注释状态，对齐 Sesame-M 重新启用）
-                // 两个列表各自限流、互不门控：「可领任务」列表是浏览任务的另一来源，
-                // 不能因为签到页列表取不到（风控/1009/空列表）就整体跳过，两个接口的
-                // 失败标记也已分开，各自停各自的。
-                if (memberSignPageTask.getValue()) {
-                    signPageTaskList();
+                if (!Status.hasFlagToday("MemberTask::queryPointCertDone")) {
+                    if (queryPointCert(1, 8)) {
+                        Status.flagToday("MemberTask::queryPointCertDone");
+                    }
                 }
-                // 签到广告任务（sourceBusiness=signInAd）
-                queryAllStatusTaskList();
-                // 会员任务阶段奖励：任务推进到阶段后单独可领，和上面的「领积分」是两条路
-                collectMemberTaskProcessAwards();
+                // 新版会员任务：统一任务列表（含浏览、游戏、广告任务），旧版黑名单条目一并生效
+                Set<String> memberBlacklist = new LinkedHashSet<>();
+                if (AntMemberTaskList.getValue() != null) {
+                    memberBlacklist.addAll(AntMemberTaskList.getValue());
+                }
+                if (AntMemberAdTaskList.getValue() != null) {
+                    memberBlacklist.addAll(AntMemberAdTaskList.getValue());
+                }
+                runMemberTaskList(memberBlacklist);
+            }
+            if (enableAdTask.getValue()) {
+                if (AutoAntMemberAdTaskList.getValue()) {
+                    syncLegacyAdTaskBlackList();
+                }
+                // 旧版会员任务：恢复重构前的限时福利与赚积分任务取数/上报流程
+                if (!Status.hasFlagToday("MemberTask::queryPointCertDone")) {
+                    if (queryPointCert(1, 8)) {
+                        Status.flagToday("MemberTask::queryPointCertDone");
+                    }
+                }
+                Set<String> legacyBlacklist = AntMemberAdTaskList.getValue() == null
+                        ? new LinkedHashSet<>() : AntMemberAdTaskList.getValue();
+                LegacyMemberTaskRunner.runSignPageTaskList(false, legacyBlacklist);
+                LegacyMemberTaskRunner.runQueryAllStatusTaskList(false, legacyBlacklist);
             }
             
             if (memberPointExchangeBenefit.getValue()) {
@@ -371,22 +345,21 @@ public class AntMember extends ModelTask {
             AntMemberTaskListMap.load();
             // 广告任务的候选是另一份映射，这里一并载入，避免两个下拉框共用/互相覆盖
             AntMemberAdTaskListMap.load();
-            Set<String> blackList = new HashSet<>();
-            //blackList.add("去淘金币逛一逛");
+            Set<String> blackList = TaskBlacklist.presetBlackList("AntMember", "AntMemberTaskList");
+            // 广告任务的预置黑名单（当前为空）
+            for (String task : TaskBlacklist.presetBlackList("AntMember", "AntMemberAdTaskList")) {
+                AntMemberAdTaskListMap.add(task, task);
+            }
             // 可继续添加更多黑名单任务
-            
-            Set<String> whiteList = new HashSet<>();// 从黑名单中移除该任务
-            //whiteList.add("逛一逛芝麻树");
-            // 可继续添加更多白名单任务
+            Set<String> whiteList = new HashSet<>();
             for (String task : blackList) {
                 AntMemberTaskListMap.add(task, task);
             }
-            
+
             JSONObject jo;
             if (AntMemberTask) {
                 boolean hasNextPage = true;
                 int page = 1;
-                // 加页数上限：旧实现只信服务端的 hasNextPage，恒为 true 时会一直查下去
                 do {
                     jo = new JSONObject(AntMemberRpcCall.queryPointCert(page, 8));
                     TimeUtil.sleep(500);
@@ -400,70 +373,53 @@ public class AntMember extends ModelTask {
                         break;
                     }
                     for (int i = 0; i < jaCertList.length(); i++) {
-                        jo = jaCertList.optJSONObject(i);
-                        if (jo == null) {
+                        JSONObject cert = jaCertList.optJSONObject(i);
+                        if (cert == null) {
                             continue;
                         }
-                        String bizTitle = jo.optString("bizTitle", "");
+                        String bizTitle = cert.optString("bizTitle", "");
                         if (!bizTitle.isEmpty()) {
                             AntMemberTaskListMap.add(bizTitle, bizTitle);
                         }
                     }
                 }
                 while (hasNextPage && page <= MAX_POINT_CERT_PAGE);
-                
-                jo = new JSONObject(AntMemberRpcCall.queryAllStatusTaskList());
-                // 该接口成功时没有 success/resultCode，只有 availableTaskList，
-                // 用通用 checkResultCode 会一律判失败，候选就永远登记不上（与运行期是同一个坑）
-                if (jo.has("availableTaskList")) {
-                    // 两个数组彼此独立：availableTaskList 缺失时不能让 taskHistoryList 也一起跳过（M 同款写法）
-                    JSONArray availableTaskList = jo.optJSONArray("availableTaskList");
-                    for (int i = 0; availableTaskList != null && i < availableTaskList.length(); i++) {
-                        JSONObject task = availableTaskList.optJSONObject(i);
-                        // 新结构改用 simpleTaskConfig(title)，旧结构是 taskConfigInfo(name)；
-                        // 用 getJSONObject/getString 取值时缺字段会抛异常，整个候选列表都建不出来
-                        JSONObject cfg = task == null ? null : task.optJSONObject("taskConfigInfo");
-                        if (cfg == null && task != null) {
-                            cfg = task.optJSONObject("simpleTaskConfig");
-                        }
-                        if (cfg == null) {
-                            continue;
-                        }
-                        String name = cfg.optString("name", "");
-                        if (name.isEmpty()) {
-                            name = cfg.optString("title", "");
-                        }
-                        if (!name.isEmpty()) {
-                            AntMemberTaskListMap.add(name, name);
-                        }
-                    }
-                    JSONArray taskHistoryList = jo.optJSONArray("taskHistoryList");
-                    for (int i = 0; taskHistoryList != null && i < taskHistoryList.length(); i++) {
-                        JSONObject task = taskHistoryList.optJSONObject(i);
-                        JSONObject cfg = task == null ? null : task.optJSONObject("taskConfigInfo");
-                        if (cfg == null && task != null) {
-                            cfg = task.optJSONObject("simpleTaskConfig");
-                        }
-                        if (cfg == null) {
-                            continue;
-                        }
-                        String name = cfg.optString("name", "");
-                        if (name.isEmpty()) {
-                            name = cfg.optString("title", "");
-                        }
-                        if (!name.isEmpty()) {
-                            AntMemberTaskListMap.add(name, name);
-                        }
+
+                // 新接口为主、旧接口兼容兜底；只补候选，不改已选黑名单
+                Set<String> normalNames = new LinkedHashSet<>();
+                Set<String> adNames = new LinkedHashSet<>();
+                JSONObject taskListJo = null;
+                try {
+                    taskListJo = new JSONObject(AntMemberRpcCall.signPageTaskListV2());
+                } catch (Throwable ignored) {
+                }
+                if (BaseAntMember.isSuccess(taskListJo)) {
+                    BaseAntMember.collectCandidateNames(taskListJo, normalNames, adNames);
+                }
+                taskListJo = null;
+                try {
+                    taskListJo = new JSONObject(AntMemberRpcCall.queryAllStatusTaskListV2());
+                } catch (Throwable ignored) {
+                }
+                if (!BaseAntMember.isSuccess(taskListJo)) {
+                    try {
+                        taskListJo = new JSONObject(AntMemberRpcCall.queryAllStatusTaskList());
+                    } catch (Throwable ignored) {
                     }
                 }
-                
-                // 这里原先遍历「游戏中心 feeds」登记黑名单候选，但 feeds 条目的标题并不是会员任务名：
-                // 既永远对不上任务、选不中，又把真正能做的会员任务挤出候选列表，还白打一轮 RPC。
-                // 会员任务名（含广告任务）改由 signPageTaskList 登记，见该方法内的 AntMemberTaskListMap.add。
+                if (BaseAntMember.isSuccess(taskListJo)) {
+                    BaseAntMember.collectCandidateNames(taskListJo, normalNames, adNames);
+                }
+                for (String name : normalNames) {
+                    AntMemberTaskListMap.add(name, name);
+                    AntMemberAdTaskListMap.add(name, name);
+                }
+                for (String name : adNames) {
+                    AntMemberTaskListMap.add(name, name);
+                    AntMemberAdTaskListMap.add(name, name);
+                }
 
-                //保存任务到配置文件。
-                // 空映射不落盘：这份文件是「已知任务名」的累积，映射为空只说明本次没取到列表
-                // （风控/网络失败），落盘会把磁盘上已有的任务名整份覆盖掉，配置页候选随之清空。
+                // 保存任务到配置文件（空映射不落盘：避免一次取数失败清空已有候选）
                 if (!AntMemberTaskListMap.getMap().isEmpty()) {
                     AntMemberTaskListMap.save();
                     Log.record("同步任务🉑会员任务列表");
@@ -471,32 +427,27 @@ public class AntMember extends ModelTask {
                 if (!AntMemberAdTaskListMap.getMap().isEmpty()) {
                     AntMemberAdTaskListMap.save();
                 }
-                
-                //自动按模块初始化设定调整黑名单和白名单
+
+                // 自动按模块初始化设定调整黑名单和白名单
                 if (AutoAntMemberTaskList) {
-                    // 初始化黑白名单（使用集合统一操作）
                     ConfigV2 config = ConfigV2.INSTANCE;
                     ModelFields antMember = config.getModelFieldsMap().get("AntMember");
                     SelectModelField AntMemberTaskList = (SelectModelField) antMember.get("AntMemberTaskList");
                     if (AntMemberTaskList == null) {
                         return;
                     }
-                    
-                    Set<String> currentValues = AntMemberTaskList.getValue();//该处直接返回列表地址
+                    Set<String> currentValues = AntMemberTaskList.getValue();
                     if (currentValues != null) {
                         for (String task : blackList) {
                             if (!currentValues.contains(task)) {
                                 AntMemberTaskList.add(task, 0);
                             }
                         }
-                        
                         MessageUtil.registerTaskWhiteList("AntMemberTaskList", whiteList);
                     }
-                    // 4. 保存配置
                     if (ConfigV2.save(UserIdMap.getCurrentUid(), false)) {
                         Log.record("黑白名单🈲会员任务自动设置: " + AntMemberTaskList.getValue());
-                    }
-                    else {
+                    } else {
                         Log.record("会员任务黑白名单设置失败");
                     }
                 }
@@ -648,6 +599,39 @@ public class AntMember extends ModelTask {
         }
     }
     
+    /** 旧版会员任务黑名单：按预置项写入配置（不改用户已选条目），只在自动黑白名单开启时调用 */
+    private void syncLegacyAdTaskBlackList() {
+        try {
+            Set<String> blackList = TaskBlacklist.presetBlackList("AntMember", "AntMemberAdTaskList");
+            ConfigV2 config = ConfigV2.INSTANCE;
+            ModelFields antMember = config.getModelFieldsMap().get("AntMember");
+            SelectModelField field = (SelectModelField) antMember.get("AntMemberAdTaskList");
+            if (field == null) {
+                return;
+            }
+            Set<String> currentValues = field.getValue();
+            if (currentValues == null) {
+                return;
+            }
+            boolean added = false;
+            for (String task : blackList) {
+                if (!currentValues.contains(task)) {
+                    field.add(task, 0);
+                    added = true;
+                }
+            }
+            if (!added) {
+                return;
+            }
+            if (ConfigV2.save(UserIdMap.getCurrentUid(), false)) {
+                Log.record("黑白名单🈲会员任务（旧版）自动设置: " + field.getValue());
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "syncLegacyAdTaskBlackList err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
     private void memberSign() {
         try {
             if (!Status.hasFlagToday("member::sign")) {
@@ -701,17 +685,18 @@ public class AntMember extends ModelTask {
         }
     }
 
-    private void queryPointCert(int page, int pageSize) {
+    /** 领取会员积分凭证；返回是否成功取到列表（true 才允许落「当天领过」标记） */
+    private boolean queryPointCert(int page, int pageSize) {
         try {
             JSONObject jo = new JSONObject(AntMemberRpcCall.queryPointCert(page, pageSize));
             TimeUtil.sleep(500);
             if (!MessageUtil.checkResultCode(TAG, jo)) {
-                return;
+                return false;
             }
             boolean hasNextPage = jo.optBoolean("hasNextPage", false);
             JSONArray jaCertList = jo.optJSONArray("certList");
             if (jaCertList == null) {
-                return;
+                return false;
             }
             for (int i = 0; i < jaCertList.length(); i++) {
                 jo = jaCertList.optJSONObject(i);
@@ -741,420 +726,13 @@ public class AntMember extends ModelTask {
             if (hasNextPage) {
                 queryPointCert(page + 1, pageSize);
             }
+            return true;
         }
         catch (Throwable t) {
             Log.i(TAG, "queryPointCert err:");
             Log.printStackTrace(TAG, t);
-        }
-    }
-    
-    /**
-     * 签到页任务（会员积分）：拉取签到页任务列表并逐类推进。
-     * <p>BROWSE 类走 {@link #doBrowseTask(JSONArray)}，其余类型交给
-     * {@link ExtensionsHandle#handleAlphaRequest} 的 doMoreTask 分支；
-     * 只要这一轮有推进就重新拉一次，直到没有可做的为止。
-     * <p>RPC 之间用 {@link #randomSleep(int, int)} 拉开随机间隔，模拟人工节奏、降低风控。
-     *
-     * @return 是否成功取到任务列表；取不到（风控/1009/无列表）返回 false
-     */
-    private boolean signPageTaskList() {
-        boolean obtained = false;
-        try {
-            // 当日已确认连续取不到列表(风控/1009)：本轮及后续轮次都不再请求，避免反复触发加重风控
-            if (Status.hasFlagToday(FLAG_SIGN_PAGE_TASK_FAILED)) {
-                Log.i(TAG, "今日任务列表获取失败(风控)，跳过");
-                return false;
-            }
-            // 分页拉取签到页任务。原先无 pageNo，签到页任务多于 1 页时只会处理第一页。
-            // 服务端若忽略 pageNo（恒返回第一页），下面的 id 去重会在第二页立刻结束，
-            // 行为与原先「只查一次」完全一致，故本改动是安全的。
-            String session = java.util.UUID.randomUUID().toString();
-            Set<Long> seenTaskIds = new HashSet<>();
-            for (int page = 1; page <= MAX_SIGN_PAGE; page++) {
-                boolean hasNextPage = false;
-                // 本页重查次数：任务有推进才重查，但必须有上限——
-                // 服务端「上报成功但状态不前进」时会一直置 doubleCheck，无界重查既刷不出结果又加重风控
-                int recheck = 0;
-                while (true) {
-                    JSONObject jo = new JSONObject(AntMemberRpcCall.signPageTaskList(page, session));
-                    randomSleep(1200, 2200);
-                    boolean doubleCheck = false;
-                    if (!MessageUtil.checkResultCode(TAG + " signPageTaskList", jo)) {
-                        if (!obtained) {
-                            // 1009 是服务端限流：命中后通常持续数小时，重试只会延长风控窗口，当日直接停手；
-                            // 其它失败按「连续 N 次」记账，一次抖动不再废掉整天
-                            if (isRiskControl(jo)) {
-                                Status.flagToday(FLAG_SIGN_PAGE_TASK_FAILED);
-                                Log.record("会员任务⏭️任务列表被限流(1009)，今日不再重试");
-                            } else {
-                                handleFetchFailure("接口返回失败");
-                            }
-                        }
-                        return false;
-                    }
-                    if (!jo.has("categoryTaskList")) {
-                        Log.i(TAG, "signPageTaskList 无 categoryTaskList 字段");
-                        if (!obtained) {
-                            handleFetchFailure("无 categoryTaskList 字段");
-                        }
-                        return false;
-                    }
-                    JSONArray categoryTaskList = jo.optJSONArray("categoryTaskList");
-                    if (categoryTaskList == null) {
-                        break;
-                    }
-                    // 首页就没有任务列表：说明今日取不到任务(风控/1009 时也表现为空)，按失败记账。
-                    // 后续页为空只是分页到底，不能据此记账（否则会连带跳过本日的其它任务接口）。
-                    if (categoryTaskList.length() == 0) {
-                        if (page == 1) {
-                            Log.i(TAG, "signPageTaskList 任务列表为空");
-                            if (!obtained) {
-                                handleFetchFailure("任务列表为空");
-                            }
-                            return false;
-                        }
-                        break;
-                    }
-                    // 真正拿到任务才清失败计数：只有「连续」失败才按风控处理，零星失败不该累积。
-                    // 放在空列表判断之后，否则「每次都是空列表」会一直把计数清零、永远到不了上限。
-                    if (Status.getIntFlagToday(INT_FLAG_SIGN_PAGE_FETCH_FAIL) > 0) {
-                        Status.setIntFlagToday(INT_FLAG_SIGN_PAGE_FETCH_FAIL, 0);
-                    }
-                    obtained = true;
-                    // 本页是否出现了没见过的任务 id：一个都没有说明分页到底了
-                    boolean anyNewTask = false;
-                    for (int i = 0; i < categoryTaskList.length(); i++) {
-                        JSONObject category = categoryTaskList.optJSONObject(i);
-                        if (category == null) {
-                            continue;
-                        }
-                        // 先判断该分类有没有任务列表：无列表说明没有可做的任务，不做 doMoreTask 上报
-                        JSONArray taskList = category.optJSONArray("taskList");
-                        if (taskList == null || taskList.length() == 0) {
-                            continue;
-                        }
-                        for (int k = 0; k < taskList.length(); k++) {
-                            JSONObject task = taskList.optJSONObject(k);
-                            JSONObject cfg = task == null ? null : task.optJSONObject("taskConfigInfo");
-                            if (cfg == null && task != null) {
-                                cfg = task.optJSONObject("simpleTaskConfig");
-                            }
-                            if (cfg == null) {
-                                continue;
-                            }
-                            // 登记任务名到黑名单候选项：signPageTaskList 的任务(含广告任务)不在其它列表里，否则设置页搜不到。
-                            // 广告任务与会员任务分开登记：两个下拉框各显示自己的候选，不能互相覆盖。
-                            String taskName = cfg.optString("name", "");
-                            if (taskName.isEmpty()) {
-                                taskName = cfg.optString("title", "");
-                            }
-                            if (!taskName.isEmpty()) {
-                                if (isAdTask(task)) {
-                                    AntMemberAdTaskListMap.add(taskName, taskName);
-                                } else {
-                                    AntMemberTaskListMap.add(taskName, taskName);
-                                }
-                            }
-                            // 分页去重键：旧结构 id，新结构 configId
-                            if (cfg.has("id")) {
-                                if (seenTaskIds.add(cfg.optLong("id", 0L))) {
-                                    anyNewTask = true;
-                                }
-                            }
-                            else if (cfg.has("configId") && seenTaskIds.add(cfg.optLong("configId"))) {
-                                anyNewTask = true;
-                            }
-                        }
-                        String type = category.optString("type");
-                        // 组类型不可靠：type 不是 BROWSE 的组里也可能混着浏览类任务，
-                        // 例如「做任务赚积分」组（type=OTHERS）里的「逛一逛淘宝斗地主」，
-                        // 其 targetBusiness 是 BROWSE#UNLIMITED#xxx。只按组类型过滤会把这类整组丢掉。
-                        // 所以这里一律按任务自身的 targetBusiness 挑出浏览类来处理。
-                        JSONArray browseOnly = pickBrowseTask(taskList);
-                        if (browseOnly.length() > 0) {
-                            // 必须用 |= ：写成 doubleCheck = doBrowseTask(...) || doubleCheck 时，
-                            // 前一个分类推进成功后右侧被短路，本分类的任务就不再执行了
-                            doubleCheck |= doBrowseTask(browseOnly);
-                        }
-                        // 广告任务必须单独挑：pickBrowseTask 按「targetBusiness 首段是 BROWSE」筛选，
-                        // 而广告任务按定义（adTask=true 且无 targetBusiness）根本不可能命中它，
-                        // 所以只走 pickBrowseTask 时签到页里的广告任务被整批漏掉，
-                        // doAdTask / markAdTaskBlackList 永远不执行——表现为「广告任务没跑、黑名单一直空」。
-                        // pickBrowseTask 的判定保持原样，这里用同一份 isAdTask 判据另取一份，
-                        // 交给同一个 doBrowseTask 处理（开关、黑名单、浏览时长都在里面，不重复实现）。
-                        JSONArray adOnly = pickAdTask(taskList);
-                        if (adOnly.length() > 0) {
-                            doubleCheck |= doBrowseTask(adOnly, true);
-                        }
-                        if (!Objects.equals("BROWSE", type)) {
-                            ExtensionsHandle.handleAlphaRequest("antMember", "doMoreTask", category);
-                            randomSleep(1500, 3000);
-                        }
-                    }
-                    // 空映射不落盘，否则会把磁盘上已有的任务名整份覆盖掉
-                    if (!AntMemberTaskListMap.getMap().isEmpty()) {
-                        AntMemberTaskListMap.save();
-                    }
-                    if (!AntMemberAdTaskListMap.getMap().isEmpty()) {
-                        AntMemberAdTaskListMap.save();
-                    }
-                    if (doubleCheck) {
-                        // 本页仍有任务被推进：重查本页，但最多几遍，防止无界重查
-                        if (++recheck > MAX_RECHECK_ROUNDS) {
-                            Log.i(TAG, "会员任务列表重拉达到上限，本轮停止");
-                            hasNextPage = anyNewTask;
-                            break;
-                        }
-                        continue;
-                    }
-                    hasNextPage = anyNewTask;
-                    break;
-                }
-                if (!hasNextPage) {
-                    break;
-                }
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "signPageTaskList err:");
-            Log.printStackTrace(TAG, t);
-            if (!obtained) {
-                handleFetchFailure("请求异常");
-            }
-        }
-        return obtained;
-    }
-
-    /**
-     * 取数失败的处置。
-     * <p>原实现「取不到列表就置当日标记」，一次网络抖动或服务端繁忙(102)就让会员任务
-     * 整天停摆；改为累计到 {@link #MAX_FETCH_FAILURES} 次才停手，
-     * 既给临时失败留重试机会，也避免一天之内反复撞风控。
-     */
-    private void handleFetchFailure(String reason) {
-        int failures = Status.getIntFlagToday(INT_FLAG_SIGN_PAGE_FETCH_FAIL) + 1;
-        Status.setIntFlagToday(INT_FLAG_SIGN_PAGE_FETCH_FAIL, failures);
-        if (failures >= MAX_FETCH_FAILURES) {
-            Status.flagToday(FLAG_SIGN_PAGE_TASK_FAILED);
-            Log.record("会员任务⏭️任务列表连续" + failures + "次获取失败(" + reason + ")，今日不再重试");
-        } else {
-            Log.i(TAG, "任务列表获取失败(" + reason + ")，第" + failures + "/" + MAX_FETCH_FAILURES + "次，稍后重试");
-        }
-    }
-
-    /**
-     * 服务端限流(1009「人气太旺」)判定：字段名各接口不统一，逐个兜一遍。
-     * <p>限流不是「今日没任务」，但重试只会延长风控窗口，命中即当日停手。
-     */
-    private static boolean isRiskControl(JSONObject jo) {
-        if (jo == null) {
             return false;
         }
-        String[] fields = {"error", "errorTip", "code", "resultCode"};
-        for (String field : fields) {
-            if ("1009".equals(jo.optString(field, ""))) {
-                return true;
-            }
-        }
-        String msg = jo.optString("errorMessage", "");
-        return msg.contains("人气太旺");
-    }
-
-    /**
-     * 日志标签：广告任务用「会员广告任务」，其余用「会员任务」。
-     *
-     * <p>为什么需要：两类任务共用同一条执行/跳过代码，日志前缀写死成「会员任务」时，
-     * 广告任务的申请失败、完成失败在日志里全都冒充「会员任务」，用户看到「会员任务跳过」
-     * 却不知道到底是普通会员任务还是广告任务没做成，排查时无从下手。
-     * 广告路径固定传 true，会员路径传 false。
-     */
-    private static String labelFor(boolean adOnly) {
-        return adOnly ? "会员广告任务" : "会员任务";
-    }
-
-    /**
-     * 广告任务判定：adTask=true 且无 targetBusiness。
-     * <p>运行期过滤（{@link #doBrowseTask(JSONObject, int, int, boolean)}）与候选项登记共用同一判据，
-     * 避免两处判据漂移：一处改了另一处没跟上，任务就会既登记错列表又跑错分支。
-     */
-    private static boolean isAdTask(JSONObject task) {
-        if (task == null || !task.optBoolean("adTask")) {
-            return false;
-        }
-        JSONObject cfg = task.optJSONObject("taskConfigInfo");
-        if (cfg == null) {
-            cfg = task.optJSONObject("simpleTaskConfig");
-        }
-        JSONArray tb = cfg == null ? null : cfg.optJSONArray("targetBusiness");
-        if (tb == null || tb.length() == 0) {
-            tb = task.optJSONArray("targetBusiness");
-        }
-        if (tb != null && tb.length() > 0) {
-            return false;
-        }
-        return task.optString("targetBusiness", "").isEmpty();
-    }
-    
-    /**
-     * 会员任务阶段奖励领取。
-     * <p>会员任务推进到某个阶段后，服务端会在 {@code availableTaskProcessList} 下发独立的
-     * 阶段奖励条目（{@code stageProcessList[].stageStatus == "COMPLETE"}），
-     * 这些奖励<b>不会</b>被 {@code queryPointCert} 的「一键领积分」覆盖，需要单独调 award 接口。
-     * <p>同一 ({@code taskProcessId}, {@code awardRelatedOutBizNo}) 只领一次（服务端在
-     * {@code retryable=false} 时会拒绝重复请求，去重能省掉这些噪音）。
-     * <p>每领一项之间随机等待，模拟人工节奏。
-     */
-    private void collectMemberTaskProcessAwards() {
-        try {
-            JSONObject jo = new JSONObject(AntMemberRpcCall.queryMemberTaskProcessList());
-            randomSleep(800, 1800);
-            if (!MessageUtil.checkResultCode(TAG, jo)) {
-                return;
-            }
-            JSONArray taskProcessList = jo.optJSONArray("availableTaskProcessList");
-            if (taskProcessList == null || taskProcessList.length() == 0) {
-                return;
-            }
-            Set<String> seen = new HashSet<>();
-            int claimedCount = 0;
-            for (int i = 0; i < taskProcessList.length(); i++) {
-                JSONObject taskProcess = taskProcessList.optJSONObject(i);
-                if (taskProcess == null) {
-                    continue;
-                }
-                String taskProcessId = taskProcess.optString("taskProcessId", "");
-                if (taskProcessId.isEmpty()) {
-                    continue;
-                }
-                JSONObject taskConfig = taskProcess.optJSONObject("taskConfig");
-                String title = taskConfig != null ? taskConfig.optString("title", "") : "";
-                if (title.isEmpty()) {
-                    title = taskProcess.optString("title", "会员任务");
-                }
-                JSONArray stageProcessList = taskProcess.optJSONArray("stageProcessList");
-                if (stageProcessList == null) {
-                    continue;
-                }
-                for (int k = 0; k < stageProcessList.length(); k++) {
-                    JSONObject stage = stageProcessList.optJSONObject(k);
-                    if (stage == null) {
-                        continue;
-                    }
-                    if (!"COMPLETE".equalsIgnoreCase(stage.optString("stageStatus", ""))) {
-                        continue;
-                    }
-                    String awardOutBizNo = stage.optString("awardRelatedOutBizNo", "");
-                    if (awardOutBizNo.isEmpty()) {
-                        continue;
-                    }
-                    if (!seen.add(taskProcessId + "#" + awardOutBizNo)) {
-                        continue;
-                    }
-                    int stageIndex = stage.optInt("stageIndex", k + 1);
-                    int awardPoint = stage.optInt("awardPoint", 0);
-                    JSONObject awardJo = new JSONObject(
-                            AntMemberRpcCall.awardMemberTaskProcess(awardOutBizNo, taskProcessId));
-                    randomSleep(800, 1800);
-                    if (!MessageUtil.checkResultCode(TAG, awardJo)) {
-                        Log.record("会员任务[" + title + "]#阶段奖励领取失败");
-                        continue;
-                    }
-                    claimedCount++;
-                    String stageSuffix = stageIndex > 0 ? "-阶段" + stageIndex : "";
-                    if (awardPoint > 0) {
-                        Log.member("会员任务🎖️[" + title + stageSuffix + "]#获得[" + awardPoint + "积分]");
-                    } else {
-                        Log.member("会员任务🎖️[" + title + stageSuffix + "]#领取阶段奖励");
-                    }
-                }
-            }
-            if (claimedCount > 0) {
-                Log.record("会员任务[阶段奖励]#本次领取" + claimedCount + "项");
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "collectMemberTaskProcessAwards err:");
-            Log.printStackTrace(TAG, t);
-        }
-    }
-
-    /**
-     * 查询所有状态任务列表（签到广告任务，sourceBusiness=signInAd）
-     */
-    private void queryAllStatusTaskList() {
-        queryAllStatusTaskList(0);
-    }
-
-    /**
-     * 查询所有状态任务列表（签到广告任务，sourceBusiness=signInAd）。
-     *
-     * <p>原实现「有推进就整段递归再查一次」，服务端上报成功但状态不前进时是无界递归，
-     * 会把限流窗口一直拉长；改为带重拉上限的递归（{@link #MAX_RECHECK_ROUNDS}）。
-     *
-     * @param recheck 已经重拉过的次数
-     */
-    private void queryAllStatusTaskList(int recheck) {
-        try {
-            // 该列表被限流(1009)时当日不再请求。注意这里用的是**它自己**的标记：
-            // 原先与签到页列表共用一个标记，签到页被限流会连带把这条列表也停掉
-            if (Status.hasFlagToday(FLAG_QUERY_ALL_TASK_FAILED)) {
-                Log.i(TAG, "今日可领任务列表被限流，跳过");
-                return;
-            }
-            JSONObject jo = new JSONObject(AntMemberRpcCall.queryAllStatusTaskList());
-            randomSleep(1200, 2200);
-            // 该接口成功时只返回 ariverRpcTraceId + availableTaskList，没有 success 也没有 resultCode，
-            // 用通用的 checkResultCode 会一律判失败（原先就是这样，可做列表永远取不到）。
-            // 故以业务字段为准：有 availableTaskList 即成功，否则再走通用判定。
-            if (!jo.has("availableTaskList") && !MessageUtil.checkResultCode(TAG, jo)) {
-                if (isRiskControl(jo)) {
-                    Status.flagToday(FLAG_QUERY_ALL_TASK_FAILED);
-                    Log.record("会员任务⏭️可领任务列表被限流(1009)，今日不再重试");
-                } else {
-                    Log.i(TAG, "queryAllStatusTaskList 接口返回失败: " + truncate(jo.toString(), 160));
-                }
-                return;
-            }
-            JSONArray availableTaskList = jo.optJSONArray("availableTaskList");
-            // 风控(如 1009)时列表可能缺失或为空，此时不做任何任务处理，避免加重风控
-            if (availableTaskList == null || availableTaskList.length() == 0) {
-                Log.i(TAG, "queryAllStatusTaskList 无可做任务列表");
-                return;
-            }
-            if (doBrowseTask(availableTaskList)) {
-                // 有推进才重查；重拉上限防止「上报成功但状态不前进」时无界递归
-                if (recheck + 1 > MAX_RECHECK_ROUNDS) {
-                    Log.i(TAG, "可领任务列表重拉达到上限，本轮停止");
-                    return;
-                }
-                queryAllStatusTaskList(recheck + 1);
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "queryAllStatusTaskList err:");
-            Log.printStackTrace(TAG, t);
-        }
-    }
-
-    /** 日志用的截断：失败响应可能整段回显请求参数，原样打印会把日志刷爆 */
-    private static String truncate(String text, int max) {
-        if (text == null) {
-            return "";
-        }
-        return text.length() <= max ? text : text.substring(0, max) + "...";
-    }
-
-    /**
-     * 跳过原因每日只记一次。
-     * <p>会员任务每轮都会扫一遍列表，同一任务的跳过原因若每轮都打印，
-     * 一天下来会把其它日志全冲掉；记一次足够用来排查「有任务却没做」。
-     */
-    private static void logSkipOnce(String flag, String message) {
-        if (Status.hasFlagToday(flag)) {
-            return;
-        }
-        Status.flagToday(flag);
-        Log.i(TAG, message);
     }
     
     // 生活记录
@@ -1301,366 +879,6 @@ public class AntMember extends ModelTask {
             return null;
         }
         return jo;
-    }
-    
-    // 蚂蚁积分-做浏览任务
-    /**
-     * 从任意分类里挑出 targetBusiness 首段为 BROWSE 的任务。
-     *
-     * <p>分类自带的 type 字段并不可靠——非 BROWSE 组里也可能夹着浏览类任务，
-     * 按组过滤会把它们整组丢掉，所以按任务自身判断。
-     */
-    private static JSONArray pickBrowseTask(JSONArray taskList) {
-        JSONArray picked = new JSONArray();
-        if (taskList == null) {
-            return picked;
-        }
-        for (int i = 0; i < taskList.length(); i++) {
-            JSONObject task = taskList.optJSONObject(i);
-            if (task == null) {
-                continue;
-            }
-            // 与 doBrowseTask 保持一致的取法：
-            // 旧结构在 taskConfigInfo、新结构在 simpleTaskConfig，部分版本提到 task 顶层
-            JSONObject taskConfigInfo = task.optJSONObject("taskConfigInfo");
-            JSONObject simpleTaskConfig = task.optJSONObject("simpleTaskConfig");
-            JSONObject config = taskConfigInfo != null ? taskConfigInfo : simpleTaskConfig;
-
-            JSONArray targetBusinessArr = null;
-            if (config != null) {
-                targetBusinessArr = config.optJSONArray("targetBusiness");
-            }
-            if (targetBusinessArr == null || targetBusinessArr.length() == 0) {
-                targetBusinessArr = task.optJSONArray("targetBusiness");
-            }
-            String targetBusiness = "";
-            if (targetBusinessArr != null && targetBusinessArr.length() > 0) {
-                targetBusiness = targetBusinessArr.optString(0, "");
-            }
-            if (targetBusiness.isEmpty()) {
-                if (config != null) {
-                    targetBusiness = config.optString("targetBusiness", "");
-                }
-                if (targetBusiness.isEmpty()) {
-                    targetBusiness = task.optString("targetBusiness", "");
-                }
-            }
-            if (targetBusiness.startsWith("BROWSE")) {
-                picked.put(task);
-            }
-        }
-        return picked;
-    }
-
-    /**
-     * 从任意分类里挑出**广告任务**（{@code adTask=true} 且没有 targetBusiness）。
-     *
-     * <p>为什么不复用 {@link #pickBrowseTask}：它要求 targetBusiness 首段是 BROWSE，
-     * 而广告任务按定义就没有 targetBusiness（见 {@link #isAdTask}），两者互斥，
-     * 所以广告任务永远不会出现在 pickBrowseTask 的结果里。原先只有「可领任务列表」
-     * 这一条链能把广告任务送进 {@link #doBrowseTask}，签到页里的广告任务被整批漏掉。
-     *
-     * <p>判定统一调 {@link #isAdTask}，与运行期过滤、候选项登记同一判据，避免三处漂移。
-     */
-    private static JSONArray pickAdTask(JSONArray taskList) {
-        JSONArray picked = new JSONArray();
-        if (taskList == null) {
-            return picked;
-        }
-        for (int i = 0; i < taskList.length(); i++) {
-            JSONObject task = taskList.optJSONObject(i);
-            if (isAdTask(task)) {
-                picked.put(task);
-            }
-        }
-        return picked;
-    }
-
-    private Boolean doBrowseTask(JSONArray taskList) {
-        return doBrowseTask(taskList, false);
-    }
-
-    /**
-     * @param adOnly 本批是否只装了广告任务（{@code pickAdTask} 挑出来的那批）。
-     *               仅用于日志前缀：混合列表里还得按任务自身判据 {@link #isAdTask} 逐个修正。
-     */
-    private Boolean doBrowseTask(JSONArray taskList, boolean adOnly) {
-        boolean doubleCheck = false;
-        try {
-            for (int i = 0; i < taskList.length(); i++) {
-                JSONObject task = taskList.optJSONObject(i);
-                if (task == null) {
-                    continue;
-                }
-                if (task.optBoolean("hybrid", false)) {
-                    // extInfo 缺失时链式裸取抛异常；即使存在，Integer.parseInt("") 也会抛 NumberFormatException，
-                    // 直接改用 optInt，缺字段按 0 计
-                    JSONObject extInfo = task.optJSONObject("extInfo");
-                    if (extInfo == null) {
-                        Log.record(labelFor(adOnly) + "⏭️跳过[" + task.optString("title", "") + "]#缺少字段 extInfo");
-                        continue;
-                    }
-                    int periodCurrentCount = extInfo.optInt("PERIOD_CURRENT_COUNT", 0);
-                    int periodTargetCount = extInfo.optInt("PERIOD_TARGET_COUNT", 0);
-                    int count = periodTargetCount > periodCurrentCount ? periodTargetCount - periodCurrentCount : 0;
-                    if (count > 0) {
-                        // 必须用 |= ：写成 doubleCheck = doubleCheck || doBrowseTask(...) 时，
-                        // 前一个任务成功后右侧被短路，列表里后续任务不再执行
-                        doubleCheck |= doBrowseTask(task, periodTargetCount, periodTargetCount, adOnly);
-                    }
-                }
-                else {
-                    doubleCheck |= doBrowseTask(task, 1, 1, adOnly);
-                }
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "doBrowseTask err:");
-            Log.printStackTrace(TAG, t);
-        }
-        return doubleCheck;
-    }
-
-    /**
-     * @param adOnly 调用方是否明确只处理广告任务（{@code pickAdTask} 挑出来的那批）；
-     *               混合列表传 false，靠 {@link #isAdTask} 逐个修正标签
-     */
-    private Boolean doBrowseTask(JSONObject task, int left, int right, boolean adOnly) {
-        boolean doubleCheck = false;
-        // 广告任务打「会员广告任务」前缀，会员任务打「会员任务」前缀。
-        // 为什么不能只按入口参数区分：「可领任务列表」那条链里两类任务是混着发下来的，
-        // 只按 adOnly 打标签，广告任务的失败/完成就会显示成「会员任务」，排查时根本分不出是谁。
-        String label = labelFor(adOnly);
-        try {
-            // 旧结构用 taskConfigInfo(name/id/awardParam/targetBusiness)，新结构改用 simpleTaskConfig(title/configId/stageVOList)，
-            // 且 targetBusiness 提到 task 顶层；两种结构都要兼容，缺配置时跳过而不是抛异常
-            JSONObject taskConfigInfo = task.optJSONObject("taskConfigInfo");
-            JSONObject simpleTaskConfig = task.optJSONObject("simpleTaskConfig");
-            JSONObject config = taskConfigInfo != null ? taskConfigInfo : simpleTaskConfig;
-            if (config == null) {
-                Log.record(label + "⏭️跳过#缺少任务配置");
-                return false;
-            }
-            String name = config.optString("name", "");
-            if (name.isEmpty()) {
-                name = config.optString("title", "");
-            }
-            // 拿到任务名后再按任务自身判据修正一次标签：广告任务无论从哪条链进来都算「会员广告任务」
-            if (isAdTask(task)) {
-                label = labelFor(true);
-            }
-            //黑名单任务跳过
-            if (AntMemberTaskList.getValue().contains(name)) {
-                // 每日只记一次：排查「列表里有任务却没做」时够用，又不至于每轮刷屏
-                logSkipOnce("antmember::skipBlack::" + name, label + "⏭️跳过[" + name + "]#在黑名单");
-                return false;
-            }
-            Long id = config.has("id") ? config.optLong("id") : config.optLong("configId");
-            String awardParamPoint = taskAwardPoint(config);
-            JSONArray targetBusinessArr = config.optJSONArray("targetBusiness");
-            if (targetBusinessArr == null || targetBusinessArr.length() == 0) {
-                targetBusinessArr = task.optJSONArray("targetBusiness");
-            }
-            if (targetBusinessArr == null || targetBusinessArr.length() == 0) {
-                String tb = task.optString("targetBusiness", "");
-                if (!tb.isEmpty()) {
-                    targetBusinessArr = new JSONArray().put(tb);
-                }
-            }
-            if (targetBusinessArr == null || targetBusinessArr.length() == 0) {
-                // 广告任务(adTask=true)没有 targetBusiness，走广告任务申请->等待->完成流程。
-                // 判定统一走 isAdTask，与候选项登记用同一判据，避免两处漂移
-                if (isAdTask(task)) {
-                    // 独立开关：默认关闭（每个广告至少 15 秒，收益只有积分）
-                    if (!enableAdTask.getValue()) {
-                        logSkipOnce("antmember::skipAdOff::" + name, label + "⏭️跳过[" + name + "]#广告任务开关未开");
-                        return false;
-                    }
-                    // 独立黑名单：做不了的广告任务可以在这里排除
-                    if (AntMemberAdTaskList.getValue().contains(name)) {
-                        logSkipOnce("antmember::skipAdBlack::" + name, label + "⏭️跳过[" + name + "]#在黑名单中");
-                        return false;
-                    }
-                    return doAdTask(task, config, name, awardParamPoint);
-                }
-                Log.record(label + "⏭️跳过[" + name + "]#无 targetBusiness 配置");
-                return false;
-            }
-            String targetBusiness = targetBusinessArr.getString(0);
-            // targetBusiness 格式为 bizType#bizSubType#bizParam，第 1 段是 bizType。
-            // 仅处理 BROWSE 类任务：其它类型（如 CALL_APP）与 executeTask 固定的 bizType=BROWSE
-            // 组合不被服务端支持，跳过并打当日标记，避免每轮 applyTask/executeTask 反复失败刷屏
-            String[] targetBusinessArray = targetBusiness.split("#");
-            if (targetBusinessArray.length < 2 || !"BROWSE".equals(targetBusinessArray[0])) {
-                String bizType = targetBusinessArray.length > 0 ? targetBusinessArray[0] : "";
-                if (!Status.hasFlagToday("antmember::skipBizType::" + name)) {
-                    Log.record(label + "⏭️跳过[" + name + "]#非浏览类任务(" + bizType + ")");
-                    Status.flagToday("antmember::skipBizType::" + name);
-                }
-                return false;
-            }
-            for (int i = left; i <= right; i++) {
-                JSONObject jo = new JSONObject(AntMemberRpcCall.applyTask(name, id));
-                sleepWithJitter(300);
-                if (!MessageUtil.checkResultCode(TAG, jo)) {
-                    // 失败原因原先完全被吞掉：只看到「列表里有任务却没收益」，无法判断是风控还是任务本身
-                    logSkipOnce("antmember::applyFail::" + name,
-                            label + "⏭️跳过[" + name + "]#申请失败: " + truncate(jo.toString(), 160));
-                    continue;
-                }
-                String bizType;
-                String bizParam;
-                String bizSubType;
-                if (targetBusinessArray.length > 2) {
-                    bizType = targetBusinessArray[0];
-                    bizSubType = targetBusinessArray[1];
-                    bizParam = targetBusinessArray[2];
-                }
-                else {
-                    bizType = "BROWSE";
-                    bizSubType = targetBusinessArray[0];
-                    bizParam = targetBusinessArray[1];
-                }
-                jo = new JSONObject(AntMemberRpcCall.executeTask(bizParam, bizSubType, bizType));
-                sleepWithJitter(300);
-                if (!MessageUtil.checkResultCode(TAG, jo)) {
-                    logSkipOnce("antmember::execFail::" + name,
-                            label + "⏭️跳过[" + name + "]#上报失败: " + truncate(jo.toString(), 160));
-                    continue;
-                }
-                String ex = left == right && left == 1 ? "" : "(" + (i + 1) + "/" + right + ")";
-                Log.member(label + "🎖️完成[" + name + ex + "]#获得[" + awardParamPoint + "积分]");
-                doubleCheck = true;
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "doBrowseTask err:");
-            Log.printStackTrace(TAG, t);
-        }
-        return doubleCheck;
-    }
-
-    // 广告任务: 申请(applyAdTask) -> 等待浏览时长 -> 完成(taskFinish)
-    private Boolean doAdTask(JSONObject task, JSONObject config, String name, String awardParamPoint) {
-        // 广告任务路径的日志统一用「会员广告任务」前缀，别让它在日志里冒充「会员任务」
-        String label = labelFor(true);
-        try {
-            // 同一轮里签到页与「可领任务列表」会给出同一批广告任务，重复执行只会白等一次浏览时长。
-            // 只做同轮去重：失败了下一轮仍然会重试，不影响重试策略。
-            if (!adTaskTriedThisRun.add(name)) {
-                return false;
-            }
-            JSONObject extMap = task.optJSONObject("lightsAdExtMap");
-            if (extMap == null) {
-                // 结构缺参数重试也不会变，每轮刷一条没有信息量：每天记一次即可
-                logSkipOnce("antmember::adNoExt::" + name, label + "⏭️跳过[" + name + "]#广告任务缺少扩展参数");
-                return false;
-            }
-            String bizId = extMap.optString("bizId", "");
-            String adId = extMap.optString("adId", "");
-            if (bizId.isEmpty() || adId.isEmpty()) {
-                logSkipOnce("antmember::adNoId::" + name, label + "⏭️跳过[" + name + "]#广告任务缺少bizId/adId");
-                return false;
-            }
-            int awardNum = 0;
-            try {
-                awardNum = Integer.parseInt(awardParamPoint);
-            }
-            catch (Throwable ignored) {
-            }
-            JSONObject applyJo = new JSONObject(AntMemberRpcCall.applyAdTask(bizId, adId, awardNum, extMap));
-            if (!isAdTaskOk(applyJo)) {
-                Log.record(label + "⏭️跳过[" + name + "]#广告任务申请失败");
-                markAdTaskBlackList(applyJo, name, "申请");
-                return false;
-            }
-            // 广告任务需浏览一段时间后才能完成，抓包约 15 秒
-            int browseSeconds = config.optInt("browseSeconds", 15);
-            TimeUtil.sleep(Math.max(browseSeconds, 15) * 1000L);
-            JSONObject finishJo = new JSONObject(AntMemberRpcCall.taskFinish(bizId));
-            if (!isAdTaskOk(finishJo)) {
-                Log.record(label + "⏭️跳过[" + name + "]#广告任务完成失败");
-                markAdTaskBlackList(finishJo, name, "完成");
-                return false;
-            }
-            Log.member(label + "🎖️完成[" + name + "]#获得[" + awardNum + "积分]");
-            return true;
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "doAdTask err:");
-            Log.printStackTrace(TAG, t);
-        }
-        return false;
-    }
-
-    private boolean isAdTaskOk(JSONObject jo) {
-        return jo.optBoolean("success") || "SUCCESS".equals(jo.optString("resultCode"));
-    }
-
-    /**
-     * 广告任务**明确不可完成**时加入「会员广告任务 | 黑名单列表」；可重试 / 风控 / 未知一律不拉黑。
-     *
-     * <p>为什么需要：广告任务的申请、完成失败原先只打一行日志，做不了的任务（任务已下线、
-     * 参数不被支持、广告流量风控）每轮都会被重新申请一遍——每次还要白等 15 秒浏览时长，
-     * 并把日志刷满，真正有收益的任务反而被挤到后面。
-     *
-     * <p>为什么只有 {@link TaskBlacklist.Kind#PERMANENT} 才允许拉黑：这是项目既有约定
-     * （见 {@code MessageUtil.checkResultCodeAndMarkTaskBlackList} 的守卫）。RETRYABLE（限流 /
-     * 远端异常 / 网络抖动）、BUSY（102 服务端开小差）、HARD_BLOCK（1009 风控）都是**账号级、
-     * 临时**状态，拉黑单个任务既解决不了问题，又会把它永久停掉；UNKNOWN 无法判断，留给下轮。
-     *
-     * <p>写两处，各有用途：
-     * <ul>
-     *   <li>{@link MessageUtil#MarkTaskBlackList}：写 {@code AntMemberAdTaskList} 字段值并落盘，
-     *       这是运行期 {@code doBrowseTask} 判定黑名单的**唯一来源**（当前进程立刻生效，无需重启）；</li>
-     *   <li>{@link AntMemberAdTaskListMap}：登记任务名到广告任务的**候选池**，任务下架后
-     *       配置页的下拉框仍能列出它，用户看得见也删得掉。</li>
-     * </ul>
-     *
-     * @param jo    服务端失败响应，用于分类
-     * @param title 任务名（与黑名单字段里存的值同源，均取自 config 的 name/title）
-     * @param stage 失败阶段（申请 / 完成），只用于日志区分
-     */
-    private void markAdTaskBlackList(JSONObject jo, String title, String stage) {
-        // 任务名是黑名单的键，空名加进去只会得到一条永远匹配不上的脏数据
-        if (title == null || title.trim().isEmpty()) {
-            return;
-        }
-        if (TaskBlacklist.classify(jo) != TaskBlacklist.Kind.PERMANENT) {
-            return;
-        }
-        try {
-            // 复用共享入口：字段值 + 落盘（内含 ConfigV2.save），不另造一套持久化
-            MessageUtil.MarkTaskBlackList("AntMember", "AntMemberAdTaskList", "会员广告任务", title);
-            AntMemberAdTaskListMap.add(title, title);
-            AntMemberAdTaskListMap.save();
-            Log.record("会员广告任务⏭️[" + title + "]#" + stage + "失败("
-                    + TaskBlacklist.permanentReason(jo) + ")，已加入广告黑名单");
-        }
-        catch (Throwable t) {
-            // 拉黑失败不能连累任务主流程（外层还有 try，但这里失败要能看出是拉黑环节）
-            Log.error("会员广告任务⏭️[" + title + "]#加入广告黑名单失败#" + stage);
-            Log.printStackTrace(TAG, t);
-        }
-    }
-
-    // 任务积分：旧结构 awardParam.awardParamPoint，新结构 stageVOList[0].awardParam.awardParamPoint
-    private String taskAwardPoint(JSONObject config) {
-        JSONObject awardParam = config.optJSONObject("awardParam");
-        if (awardParam != null) {
-            return awardParam.optString("awardParamPoint", "");
-        }
-        JSONArray stageVOList = config.optJSONArray("stageVOList");
-        if (stageVOList != null && stageVOList.length() > 0) {
-            JSONObject stage = stageVOList.optJSONObject(0);
-            if (stage != null) {
-                JSONObject stageAwardParam = stage.optJSONObject("awardParam");
-                if (stageAwardParam != null) {
-                    return stageAwardParam.optString("awardParamPoint", "");
-                }
-            }
-        }
-        return "";
     }
     
     private void goldTicket() {
