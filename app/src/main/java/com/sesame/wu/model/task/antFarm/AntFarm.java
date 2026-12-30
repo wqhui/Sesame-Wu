@@ -6,6 +6,7 @@ import com.sesame.wu.entity.AlipayAntFarmDoFarmTaskList;
 import com.sesame.wu.entity.AlipayAntFarmDrawMachineTaskList;
 import com.sesame.wu.entity.GameCenterMallItem;
 import com.sesame.wu.model.task.antForest.AntForestRpcCall;
+import com.sesame.wu.model.task.antGame.GameTask;
 import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.util.idMap.AntFarmDoFarmTaskListMap;
 import com.sesame.wu.util.idMap.AntFarmDrawMachineTaskListMap;
@@ -2455,6 +2456,16 @@ public class AntFarm extends ModelTask {
         }
     }
 
+    /** 庄园多阶段任务列表探针：每次重拉列表取本任务最新项（含最新 taskStatus/rightsTimes），供多档循环判状态。 */
+    private static JSONObject probeFarmTaskItem(String taskId) {
+        try {
+            JSONObject jo = new JSONObject(AntFarmRpcCall.listFarmTask());
+            return GameTask.findInArray(jo.optJSONArray("farmTaskList"), "taskId", taskId);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private Boolean doFarmTask(JSONObject task, String taskSceneCode) {
         boolean isDoTask = false;
         try {
@@ -2471,8 +2482,53 @@ public class AntFarm extends ModelTask {
                 Log.farm("饲料任务⏭️[" + title + "]由" + taskType + "业务链负责，跳过RPC");
                 return false;
             }
-            // 按稳定 taskId 分派视频/答题任务
-            if ("VIDEO_TASK".equals(taskId)) {
+            // 庄园多阶段浮球（MINI_GAME_MULTI_STAGE_VISIT_FLOAT_BALL）：按档位 finishTask + 领档循环，不走厂商动作码
+            if (task.optString("taskPlayType", "").contains("MULTI_STAGE")) {
+                String foodSc = "ANTFARM_FOOD_TASK";
+                JSONObject dc = task.optJSONObject("deliveryControlItem");
+                java.util.regex.Matcher sm = java.util.regex.Pattern.compile("sceneCode:([^~]+)")
+                        .matcher(dc == null ? "" : dc.optString("iepTaskTracer", ""));
+                if (sm.find()) {
+                    foodSc = sm.group(1);
+                }
+                final String msSc = foodSc;
+                int beforeRights = task.optInt("rightsTimes", 0);
+                GameTask.MultiStageResult ms = GameTask.runMultiStageTask(
+                        () -> probeFarmTaskItem(taskId),
+                        () -> AntFarmRpcCall.finishTask(bizKey, msSc),
+                        () -> {
+                            JSONObject cur = probeFarmTaskItem(taskId);
+                            return cur != null && Boolean.TRUE.equals(receiveFarmTaskAward(cur));
+                        });
+                return ms.finishedAll || ms.rightsTimes > beforeRights;
+            }
+            // 游戏任务走厂商动作/游戏行为上报，不落 doFarmTask 伪申报（会触发 1009 风控）
+            String targetUrl = task.optString("targetUrl", "");
+            int rightsTimes = task.optInt("rightsTimes", 0);
+            int rightsLimit = task.optInt("rightsTimesLimit", 1);
+            String gameKey = bizKey + (rightsLimit > 1 ? "#" + rightsTimes : "");
+            String hint = GameTask.buildTaskHint(title, task);
+            // 纯浏览/llrw 任务跳过游戏上报与游戏行为兜底，直接走下方本家 doFarmTask 申报
+            boolean pureBrowse = GameTask.isPureBrowseTask(title, hint) || GameTask.isLlrwBrowseKey(bizKey, taskId);
+            GameTask.GameReportOutcome gameOutcome = pureBrowse ? GameTask.GameReportOutcome.NOT_GAME
+                    : GameTask.handleTargetUrlTask(targetUrl, "zhuangyuan",
+                            gameKey, title, hint,
+                            () -> TaskAttemptPolicy.isDone(probeFarmStatus(bizKey)));
+            if (gameOutcome != GameTask.GameReportOutcome.NOT_GAME) {
+                isDoTask = gameOutcome == GameTask.GameReportOutcome.COMPLETED;
+            } else if (!pureBrowse && ("Game".equals(task.optString("categorizationSecondLevel"))
+                    || task.optString("taskPlayType", "").startsWith("MINI_GAME")
+                    || bizKey.contains("multistage_gametask"))) {
+                String bfFlag = "GameFarmBehavior::" + bizKey;
+                if (!Boolean.TRUE.equals(Status.hasFlagToday(bfFlag))) {
+                    Status.flagToday(bfFlag);
+                    String appId = GameTask.extractGameAppId(targetUrl);
+                    if (appId != null && appId.length() >= 12) {
+                        GameEventReporter.reportPlayBehavior(appId, "zhuangyuan");
+                    }
+                }
+                return false;
+            } else if ("VIDEO_TASK".equals(taskId)) {
                 // 视频任务：普通申报接口做不了，必须把"观看行为"伪造出来（见 doVideoTask）。
                 // 完成判定以任务列表为准（探针复核），响应不可信；
                 // 由 TaskAttemptPolicy 管节流与失败分类：同一天同一任务只伪造一次，失败不再每轮白等 15 秒
