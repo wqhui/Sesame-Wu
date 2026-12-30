@@ -346,7 +346,7 @@ public class AntForestV2 extends ModelTask {
         modelFields.addField(CollectSelfEnergyThreshold = new IntegerModelField("CollectSelfEnergyThreshold", "收取 | 收单个能量球阈值", 0, 0, 10000));
         modelFields.addField(pkEnergy = new BooleanModelField("pkEnergy", "收取 | PK榜收取", false));
         modelFields.addField(energyPvp = new BooleanModelField("energyPvp", "收取 | 1V1能量挑战", false));
-        modelFields.addField(pvpRecycleQuiz = new BooleanModelField("pvpRecycleQuiz", "收取 | 1V1回收竞猜", false));
+        modelFields.addField(pvpRecycleQuiz = new BooleanModelField("pvpRecycleQuiz", "收取 | 1V1回收竞猜(无AI勿开)", false));
         modelFields.addField(pvpChangeDefenderTime = new IntegerModelField("pvpChangeDefenderTime", "收取 | 1V1换对手最晚时间(24H制)", 20, 10, 23));
         modelFields.addField(collectWateringBubble = new BooleanModelField("collectWateringBubble", "收取 | 收取金球", false));
         modelFields.addField(collectRobExpandEnergy = new IntegerModelField("collectRobExpandEnergy", "收取 | 倍卡额外能量(大于该值收取)", 100, 0, 1000000));
