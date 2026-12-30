@@ -15,6 +15,7 @@ import com.sesame.wu.data.task.TaskAttemptPolicy;
 import com.sesame.wu.data.task.TaskAward;
 import com.sesame.wu.data.task.TaskAttemptPolicy.Outcome;
 import com.sesame.wu.entity.AlipayAntMemberAdTaskList;
+import com.sesame.wu.entity.AlipayGoldTicketTaskList;
 import com.sesame.wu.entity.AlipayAntMemberTaskList;
 import com.sesame.wu.entity.AlipayWelfareFundTaskList;
 import com.sesame.wu.entity.AlipayMemberCreditSesameTaskList;
@@ -31,6 +32,7 @@ import com.sesame.wu.util.idMap.AlchemyAutoBlacklistMap;
 import com.sesame.wu.util.idMap.AntFarmDoFarmTaskListMap;
 import com.sesame.wu.util.idMap.AntMemberAdTaskListMap;
 import com.sesame.wu.util.idMap.AntMemberTaskListMap;
+import com.sesame.wu.util.idMap.GoldTicketTaskListMap;
 import com.sesame.wu.util.idMap.MemberBenefitIdMap;
 import com.sesame.wu.util.idMap.MemberCreditSesameTaskListMap;
 import com.sesame.wu.util.idMap.PromiseSimpleTemplateIdMap;
@@ -120,6 +122,11 @@ public class AntMember extends BaseAntMember {
     private SelectModelField antInsuranceOptions;
     private BooleanModelField signinCalendar;
     private BooleanModelField enableGoldTicket;
+    private BooleanModelField enableGoldTicketSign;
+    private BooleanModelField enableGoldTicketConsume;
+    private BooleanModelField enableGoldTicketBrowse;
+    private BooleanModelField AutoGoldTicketTaskList;
+    private SelectModelField GoldTicketTaskList;
     /** 网商银行福利金：签到与任务（报名→完成领奖） */
     private BooleanModelField welfareFund;
     private BooleanModelField welfareFundSign;
@@ -170,7 +177,12 @@ public class AntMember extends BaseAntMember {
         //modelFields.addField(antInsurance = new BooleanModelField("antInsurance", "蚂蚁保 | 开启", false));
         //modelFields.addField(antInsuranceOptions = new SelectModelField("antInsuranceOptions", "蚂蚁保 | 选项", new LinkedHashSet<>(), CustomOption::getAntInsuranceOptions));
         modelFields.addField(signinCalendar = new BooleanModelField("signinCalendar", "消费金 | 签到", false));
-        modelFields.addField(enableGoldTicket = new BooleanModelField("enableGoldTicket", "黄金票 | 签到", false));
+        modelFields.addField(enableGoldTicket = new BooleanModelField("enableGoldTicket", "黄金票 | 开启", false));
+        modelFields.addField(enableGoldTicketSign = new BooleanModelField("enableGoldTicketSign", "黄金票 | 签到", false));
+        modelFields.addField(enableGoldTicketConsume = new BooleanModelField("enableGoldTicketConsume", "黄金票 | 提取", false));
+        modelFields.addField(enableGoldTicketBrowse = new BooleanModelField("enableGoldTicketBrowse", "黄金票 | 任务", false));
+        modelFields.addField(AutoGoldTicketTaskList = new BooleanModelField("AutoGoldTicketTaskList", "黄金票任务 | 自动黑名单", true));
+        modelFields.addField(GoldTicketTaskList = new SelectModelField("GoldTicketTaskList", "黄金票任务 | 黑名单列表", new LinkedHashSet<>(), AlipayGoldTicketTaskList::getList));
         modelFields.addField(welfareFund = new BooleanModelField("welfareFund", "福利金 | 开启", false));
         modelFields.addField(welfareFundSign = new BooleanModelField("welfareFundSign", "福利金 | 签到", true));
         modelFields.addField(welfareFundTask = new BooleanModelField("welfareFundTask", "福利金 | 任务", true));
@@ -892,14 +904,663 @@ public class AntMember extends BaseAntMember {
     
     private void goldTicket() {
         try {
-            // 签到
-            //已失效
-            //goldBillCollect("\"campId\":\"CP1417744\",\"directModeDisableCollect\":true,\"from\":\"antfarm\",");
-            // 收取其他
-            //goldBillCollect("");
-        }
-        catch (Throwable t) {
+            boolean doSignIn = enableGoldTicketSign.getValue();
+            boolean doTask = enableGoldTicketBrowse.getValue();
+            boolean doConsume = enableGoldTicketConsume.getValue();
+            if (!doSignIn && !doTask && !doConsume) {
+                return;
+            }
+            // 收取随签到：待收的票是签到等行为攒下的，归在「签到」这一路
+            boolean needCollect = doSignIn && !Status.hasFlagToday("goldTicket::collect");
+            boolean needSignIn = doSignIn && !Status.hasFlagToday("goldTicket::sign");
+            boolean needHomeCheck = doTask && !Status.hasFlagToday("goldTicket::home");
+            boolean needWelfare = doTask && !Status.hasFlagToday("goldTicket::welfare");
+            boolean needConsume = doConsume && !Status.hasFlagToday("goldTicket::consume");
+            if (!needCollect && !needSignIn && !needHomeCheck && !needWelfare && !needConsume) {
+                Log.i("黄金票🎫[今日已处理，跳过]");
+                return;
+            }
+            Log.i("黄金票🎫[开始执行]");
+            // 先把预置黑名单落进字段值：任务处理是在循环里读该字段的，晚一步就会先发请求再拉黑
+            syncGoldTicketCandidates(null);
+            JSONObject home = null;
+            if (needCollect || needSignIn || needHomeCheck) {
+                home = queryGoldTicketHome();
+            }
+            if (needCollect || needSignIn) {
+                if (home == null) {
+                    Log.error("黄金票🎫[首页查询失败]跳过签到与收取");
+                } else {
+                    if (needCollect) {
+                        doGoldTicketCollect(home);
+                        Status.flagToday("goldTicket::collect");
+                    }
+                    if (needSignIn && doGoldTicketSignIn(home)) {
+                        Status.flagToday("goldTicket::sign");
+                    }
+                }
+            }
+            // 首页与福利中心的任务列表有重叠，本轮已提交过的任务名记在这里，避免重复提交
+            Set<String> handledTitles = new HashSet<>();
+            if (needHomeCheck) {
+                if (home == null) {
+                    Log.error("黄金票🎫[首页查询失败]跳过任务扫描");
+                } else if (handleGoldTicketHomeTasks(home, handledTitles)) {
+                    Status.flagToday("goldTicket::home");
+                }
+            }
+            if (needWelfare) {
+                if (handleGoldTicketWelfareTasks(handledTitles)) {
+                    Status.flagToday("goldTicket::welfare");
+                }
+            }
+            if (needConsume) {
+                doGoldTicketConsume();
+            }
+        } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 黄金票系接口只返回 success:true（无 desc / resultCode），而 checkResultCode 要求 desc="处理成功"，
+     * 会把这些响应全部误判为失败；故这里以 success/isSuccess 为准，再回退通用判定。
+     */
+    private static boolean goldTicketOk(String tag, JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        if (jo.optBoolean("success") || jo.optBoolean("isSuccess")) {
+            return true;
+        }
+        return MessageUtil.checkResultCode(tag, jo);
+    }
+
+    private JSONObject queryGoldTicketHome() {
+        try {
+            String res = AntMemberRpcCall.queryGoldTicketHome();
+            if (res == null || res.isEmpty()) {
+                return null;
+            }
+            JSONObject jo = new JSONObject(res);
+            if (!goldTicketOk(TAG, jo)) {
+                return null;
+            }
+            return jo;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
+    }
+
+    private JSONObject getGoldTicketAssetInfo(JSONObject home) {
+        if (home == null) {
+            return null;
+        }
+        // 首页响应在 result.upsertData.assetInfo 下，旧的 result.assetInfo 作兜底
+        JSONObject asset = home.optJSONObject("assetInfo");
+        if (asset == null) {
+            JSONObject result = home.optJSONObject("result");
+            if (result != null) {
+                JSONObject upsertData = result.optJSONObject("upsertData");
+                if (upsertData != null) {
+                    asset = upsertData.optJSONObject("assetInfo");
+                }
+                if (asset == null) {
+                    asset = result.optJSONObject("assetInfo");
+                }
+            }
+        }
+        return asset;
+    }
+
+    private boolean doGoldTicketSignIn(JSONObject home) {
+        try {
+            JSONObject assetInfo = getGoldTicketAssetInfo(home);
+            boolean canSign = assetInfo != null && assetInfo.optBoolean("canSign", false);
+            if (!canSign) {
+                Log.i("黄金票🎫[今日已签到]");
+                return true;
+            }
+            Log.i("黄金票🎫[准备签到]");
+            boolean signSuccess = false;
+            int collectCount = doGoldTicketIndexCollect("签到尝试");
+            JSONObject refreshed = queryGoldTicketHome();
+            if (refreshed != null) {
+                JSONObject ra = getGoldTicketAssetInfo(refreshed);
+                boolean stillCanSign = ra != null && ra.optBoolean("canSign", false);
+                if (!stillCanSign) {
+                    refreshGoldTicketWelfareCenter("首页收取签到");
+                    Log.other(collectCount > 0 ? "黄金票🎫[签到成功]#通过首页收取完成签到" : "黄金票🎫[签到成功]");
+                    signSuccess = true;
+                }
+            }
+            if (!signSuccess) {
+                String signRes = AntMemberRpcCall.welfareCenterTrigger("SIGN");
+                if (signRes != null && !signRes.isEmpty()) {
+                    JSONObject signJson = new JSONObject(signRes);
+                    if (goldTicketOk(TAG, signJson)) {
+                        JSONObject signResult = signJson.optJSONObject("result");
+                        String amount = "";
+                        if (signResult != null) {
+                            JSONObject prize = signResult.optJSONObject("prize");
+                            if (prize != null) {
+                                amount = prize.optString("amount");
+                            }
+                        }
+                        refreshGoldTicketWelfareCenter("签到");
+                        JSONObject refreshed2 = queryGoldTicketHome();
+                        JSONObject ra2 = refreshed2 != null ? getGoldTicketAssetInfo(refreshed2) : null;
+                        signSuccess = refreshed2 != null && (ra2 == null || !ra2.optBoolean("canSign", false));
+                        if (signSuccess || (amount != null && !amount.isEmpty())) {
+                            Log.other(amount != null && !amount.isEmpty()
+                                    ? "黄金票🎫[签到成功]#获得[" + amount + "]" : "黄金票🎫[签到成功]");
+                            signSuccess = true;
+                        }
+                    }
+                }
+            }
+            if (!signSuccess) {
+                Log.error("黄金票🎫[签到失败]未找到可用签到返回");
+            }
+            return signSuccess;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return false;
+        }
+    }
+
+    private int doGoldTicketIndexCollect(String source) {
+        String needleResponse = AntMemberRpcCall.goldTicketIndexCollect();
+        if (needleResponse != null && !needleResponse.isEmpty()) {
+            return logGoldTicketCollectResponse(needleResponse, source);
+        }
+        return logGoldTicketCollectResponse(AntMemberRpcCall.goldBillCollect(), source + "-旧版兼容");
+    }
+
+    private boolean refreshGoldTicketWelfareCenter(String source) {
+        try {
+            String updateResponse = AntMemberRpcCall.welfareCenterUpdate(9);
+            if (updateResponse == null || updateResponse.isEmpty()) {
+                Log.error("黄金票🎫[" + source + "]福利中心刷新无返回");
+                return false;
+            }
+            JSONObject updateJson = new JSONObject(updateResponse);
+            if (!goldTicketOk(TAG, updateJson)) {
+                Log.error("黄金票🎫[" + source + "]福利中心刷新失败："
+                        + updateJson.optString("resultDesc", updateJson.optString("memo")));
+                return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return false;
+        }
+    }
+
+    private int logGoldTicketCollectResponse(String response, String source) {
+        if (response == null || response.isEmpty()) {
+            return 0;
+        }
+        try {
+            JSONObject collectJson = new JSONObject(response);
+            if (!goldTicketOk(TAG, collectJson)) {
+                String message = collectJson.optString("resultDesc", collectJson.optString("memo"));
+                if (message != null && !message.isEmpty()) {
+                    Log.other("黄金票🎫[" + source + "]" + message);
+                }
+                return 0;
+            }
+            JSONObject result = collectJson.optJSONObject("result");
+            if (result == null) {
+                return 0;
+            }
+            JSONArray collectedList = result.optJSONArray("collectedList");
+            if (collectedList == null) {
+                return 0;
+            }
+            int count = 0;
+            for (int i = 0; i < collectedList.length(); i++) {
+                String item = collectedList.optString(i);
+                if (item == null || item.isEmpty()) {
+                    continue;
+                }
+                count++;
+                Log.other("黄金票🎫[" + source + "]#" + item);
+            }
+            if (count > 0) {
+                JSONObject collectedCamp = result.optJSONObject("collectedCamp");
+                String totalAmount = collectedCamp != null ? collectedCamp.optString("amount") : "";
+                if (totalAmount != null && !totalAmount.isEmpty()) {
+                    Log.other("黄金票🎫[" + source + "]#本次共得[" + totalAmount + "]份");
+                }
+            }
+            return count;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return 0;
+        }
+    }
+
+    private void doGoldTicketCollect(JSONObject home) {
+        try {
+            JSONObject assetInfo = getGoldTicketAssetInfo(home);
+            JSONObject toBeCollectInfo = assetInfo != null ? assetInfo.optJSONObject("toBeCollectInfo") : null;
+            int totalProfitValue = toBeCollectInfo != null ? toBeCollectInfo.optInt("totalProfitValue", 0) : 0;
+            if (totalProfitValue <= 0) {
+                return;
+            }
+            int collectCount = doGoldTicketIndexCollect("场景收取");
+            if (collectCount == 0) {
+                Log.i("黄金票🎫[场景收取]暂无可领取奖励");
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    private boolean isGoldTicketRewardReady(String status) {
+        return "TO_RECEIVE".equals(status) || "WAIT_RECEIVE".equals(status)
+                || "FINISHED".equals(status) || "COMPLETE".equals(status);
+    }
+
+    private boolean isGoldTicketSignupRequired(String status) {
+        return "NONE_SIGNUP".equals(status) || "SIGNUP_EXPIRED".equals(status);
+    }
+
+    /**
+     * 任务候选同步为黑名单选项。原先是写死 6 个 taskId 的白名单，活动一换任务就全部跳过；
+     * 改为随每次列表请求刷新候选，准入交给状态与黑名单生命周期。
+     */
+    private void syncGoldTicketCandidates(JSONArray list) {
+        try {
+            GoldTicketTaskListMap.load();
+            // 预置黑名单登记在 MessageUtil（单一真相，配置页据此标注"默认"）
+            Set<String> preset = MessageUtil.presetBlackList("AntMember", "GoldTicketTaskList");
+            int count = 0;
+            for (String title : preset) {
+                if (GoldTicketTaskListMap.get(title) == null) {
+                    GoldTicketTaskListMap.add(title, title);
+                    count++;
+                }
+            }
+            if (list != null) {
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject task = list.optJSONObject(i);
+                    if (task == null) {
+                        continue;
+                    }
+                    String title = task.optString("title");
+                    if (title.isEmpty() || GoldTicketTaskListMap.get(title) != null) {
+                        continue;
+                    }
+                    GoldTicketTaskListMap.add(title, title);
+                    count++;
+                }
+            }
+            if (count > 0) {
+                GoldTicketTaskListMap.save();
+                AlipayGoldTicketTaskList.clear();
+                Log.record("同步任务🉑黄金票任务列表[新增" + count + "]");
+            }
+            // 让预置项出现在配置页勾选列表里（注入进程写盘、配置页独立进程另读）
+            MessageUtil.syncTaskBlackList("黄金票任务", "GoldTicketTaskList",
+                    preset, new HashSet<>(), GoldTicketTaskList);
+        } catch (Throwable t) {
+            Log.err(TAG, "syncGoldTicketCandidates err:", t);
+        }
+    }
+
+    private JSONArray extractGoldTicketHomeTodoTasks(JSONObject home) {
+        // 首页响应在 result.upsertData.task 下，旧的 result.task 作兜底
+        JSONObject task = home.optJSONObject("task");
+        if (task == null) {
+            JSONObject result = home.optJSONObject("result");
+            if (result != null) {
+                JSONObject upsertData = result.optJSONObject("upsertData");
+                if (upsertData != null) {
+                    task = upsertData.optJSONObject("task");
+                }
+                if (task == null) {
+                    task = result.optJSONObject("task");
+                }
+            }
+        }
+        if (task == null) {
+            return new JSONArray();
+        }
+        JSONObject tasks = task.optJSONObject("tasks");
+        if (tasks == null) {
+            return new JSONArray();
+        }
+        JSONArray todo = tasks.optJSONArray("todo");
+        return todo != null ? todo : new JSONArray();
+    }
+
+    private JSONArray queryGoldTicketWelfareTodoTasks() {
+        try {
+            String welfareResponse = AntMemberRpcCall.queryWelfareHome();
+            if (welfareResponse == null || welfareResponse.isEmpty()) {
+                return null;
+            }
+            JSONObject welfareJson = new JSONObject(welfareResponse);
+            if (!goldTicketOk(TAG, welfareJson)) {
+                return null;
+            }
+            JSONObject result = welfareJson.optJSONObject("result");
+            if (result == null) {
+                return null;
+            }
+            JSONObject goldbillTasks = result.optJSONObject("goldbillTasks");
+            if (goldbillTasks == null) {
+                return new JSONArray();
+            }
+            JSONArray todo = goldbillTasks.optJSONArray("todo");
+            return todo != null ? todo : new JSONArray();
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
+    }
+
+    /**
+     * 推送任务。返回 null 表示未完成，且响应体已放进 {@link #goldTicketPushLastResponse}
+     * 供拉黑判定使用（拉黑逻辑读的是响应里的错误文案，丢了响应就无法计数）。
+     */
+    private JSONObject pushGoldTicketTask(String taskId) {
+        goldTicketPushLastResponse = null;
+        try {
+            String response = AntMemberRpcCall.taskQueryPush(taskId);
+            if (response == null || response.isEmpty()) {
+                return null;
+            }
+            JSONObject result = new JSONObject(response);
+            goldTicketPushLastResponse = result;
+            if (!goldTicketOk(TAG, result)) {
+                return null;
+            }
+            JSONObject r = result.optJSONObject("result");
+            JSONObject pushResult = r != null ? r.optJSONObject("pushResult") : null;
+            boolean done = pushResult != null ? pushResult.optBoolean("done", true) : true;
+            return done ? result : null;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
+    }
+
+    /** 最近一次推送的响应体，仅用于拉黑判定 */
+    private JSONObject goldTicketPushLastResponse;
+
+    /**
+     * 未完成项计数；列表自身可能含同名重复项，按任务名去重后再数。
+     * 本轮已提交过的与黑名单内的都不计入：前者推送后不会立即置 RECEIVE_SUCCESS，
+     * 后者是主动不做；两者若计入会永远残留、当日完成标记永不置位，导致每轮重扫重发。
+     */
+    private int countGoldTicketPendingAutoTasks(JSONArray todo, Set<String> handledTitles, Set<String> blackList) {
+        if (todo == null || todo.length() == 0) {
+            return 0;
+        }
+        Set<String> titles = new HashSet<>();
+        for (int i = 0; i < todo.length(); i++) {
+            JSONObject task = todo.optJSONObject(i);
+            if (task == null) {
+                continue;
+            }
+            if (!"RECEIVE_SUCCESS".equalsIgnoreCase(task.optString("taskProcessStatus"))) {
+                String title = task.optString("title", task.optString("taskId"));
+                if (handledTitles != null && handledTitles.contains(title)) {
+                    continue;
+                }
+                if (blackList != null && blackList.contains(title)) {
+                    continue;
+                }
+                titles.add(title);
+            }
+        }
+        return titles.size();
+    }
+
+    /**
+     * 处理黄金票任务列表（首页 / 福利中心共用）。
+     * 准入按状态而不按 taskId：未完成就尝试报名+完成，失败交自动黑名单，
+     * 由它按「连续 3 次命中」的周期决定何时停手。
+     */
+    private int processGoldTicketTasks(JSONArray todo, String source, Set<String> blackList) {
+        return processGoldTicketTasks(todo, source, blackList, null);
+    }
+
+    private int processGoldTicketTasks(JSONArray todo, String source, Set<String> blackList, Set<String> handledTitles) {
+        if (todo == null || todo.length() == 0) {
+            return 0;
+        }
+        syncGoldTicketCandidates(todo);
+        int pending = 0;
+        for (int i = 0; i < todo.length(); i++) {
+            JSONObject task = todo.optJSONObject(i);
+            if (task == null) {
+                continue;
+            }
+            String taskId = task.optString("taskId");
+            String title = task.optString("title", taskId);
+            String status = task.optString("taskProcessStatus");
+            if (taskId.isEmpty() || title.isEmpty()) {
+                continue;
+            }
+            if ("RECEIVE_SUCCESS".equalsIgnoreCase(status)) {
+                continue;
+            }
+            // 黑名单跳过静默：条目由用户在配置页维护，内容恒定，不打日志
+            if (blackList != null && blackList.contains(title)) {
+                continue;
+            }
+            // 两处列表重叠时只提交一次
+            if (handledTitles != null && !handledTitles.add(title)) {
+                continue;
+            }
+            String amount = task.optString("amount");
+            if (isGoldTicketSignupRequired(status)) {
+                String triggerRes = AntMemberRpcCall.goldBillTaskTrigger(taskId);
+                JSONObject triggerJson = parseGoldTicket(triggerRes);
+                if (!goldTicketOk(TAG, triggerJson)) {
+                    markGoldTicketBlackList(source, title, triggerJson);
+                    pending++;
+                    continue;
+                }
+                Log.i("黄金票🎫[" + source + "任务报名成功]#" + title);
+                TimeUtil.sleep(500);
+            }
+            // 推送响应只有 success，没有回执也没有金额：这里只能记「已提交」，
+            // 是否真完成交给随后的复查（复查未完成即进黑名单）
+            if (pushGoldTicketTask(taskId) != null) {
+                Log.other("黄金票🎫[" + source + "任务已提交]#" + title
+                        + (amount.isEmpty() ? "" : "#可得[" + amount + "份]"));
+            } else {
+                markGoldTicketBlackList(source, title, goldTicketPushLastResponse);
+                pending++;
+            }
+        }
+        return pending;
+    }
+
+    /**
+     * 任务未完成时交自动黑名单计数。响应体为空（连报文都没拿到）时无法判定原因，
+     * 只记日志不计数，避免网络抖动被当成"任务不可做"而误拉黑。
+     */
+    private void markGoldTicketBlackList(String source, String title, JSONObject jo) {
+        Log.record("黄金票📋[" + source + "任务未完成]#" + title);
+        if (jo == null) {
+            return;
+        }
+        MessageUtil.checkResultCodeAndMarkTaskBlackList("GoldTicketTaskList", title, jo);
+    }
+
+    /** requestString 在请求体非法/宿主解析失败时返回 null，统一兜底 */
+    private JSONObject parseGoldTicket(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        try {
+            return new JSONObject(raw);
+        } catch (Throwable t) {
+            Log.err(TAG, "黄金票响应解析失败:" + StringUtil.truncate(raw, 200), t);
+            return null;
+        }
+    }
+
+    private boolean handleGoldTicketHomeTasks(JSONObject home, Set<String> handledTitles) {
+        try {
+            JSONArray todo = extractGoldTicketHomeTodoTasks(home);
+            processGoldTicketTasks(todo, "首页", GoldTicketTaskList.getValue(), handledTitles);
+            JSONObject refreshed = queryGoldTicketHome();
+            if (refreshed == null) {
+                Log.other("黄金票🎫[首页任务复查失败]暂不写入今日完成");
+                return false;
+            }
+            int pending = countGoldTicketPendingAutoTasks(extractGoldTicketHomeTodoTasks(refreshed), handledTitles, GoldTicketTaskList.getValue());
+            if (pending > 0) {
+                Log.i("黄金票🎫[首页任务]#保留" + pending + "项待重试");
+            }
+            return pending == 0;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return false;
+        }
+    }
+
+    /**
+     * 福利中心与首页的任务列表有重叠（同一条任务两处都在列），
+     * 上一路已提交过的不再重复提交一遍，否则同一条会被打两次且多挨一次风控。
+     */
+    private boolean handleGoldTicketWelfareTasks(Set<String> handledTitles) {
+        try {
+            JSONArray todo = queryGoldTicketWelfareTodoTasks();
+            if (todo == null) {
+                Log.error("黄金票🎫[福利中心任务查询失败]");
+                return false;
+            }
+            processGoldTicketTasks(todo, "福利中心", GoldTicketTaskList.getValue(), handledTitles);
+            JSONArray refreshed = queryGoldTicketWelfareTodoTasks();
+            if (refreshed == null) {
+                Log.other("黄金票🎫[福利中心任务复查失败]暂不写入今日完成");
+                return false;
+            }
+            int pendingRetry = countGoldTicketPendingAutoTasks(refreshed, handledTitles, GoldTicketTaskList.getValue());
+            if (pendingRetry > 0) {
+                Log.i("黄金票🎫[福利中心任务]#保留" + pendingRetry + "项待重试");
+            }
+            return pendingRetry == 0;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return false;
+        }
+    }
+
+    private void doGoldTicketConsume() {
+        boolean consumeDone = false;
+        try {
+            Log.i("黄金票🎫[准备检查余额及提取]");
+            String queryRes = AntMemberRpcCall.queryConsumeHome();
+            if (queryRes == null || queryRes.isEmpty()) {
+                return;
+            }
+            JSONObject queryJson = new JSONObject(queryRes);
+            if (!goldTicketOk(TAG, queryJson)) {
+                return;
+            }
+            JSONObject result = queryJson.optJSONObject("result");
+            if (result == null) {
+                return;
+            }
+            JSONObject assetInfo = result.optJSONObject("assetInfo");
+            if (assetInfo == null) {
+                return;
+            }
+            int availableAmount = assetInfo.optInt("availableAmount", 0);
+            int minExchangeAmount = assetInfo.optInt("minExchangeAmount", 100);
+            int exchangeAmountUnit = assetInfo.optInt("exchangeAmountUnit", minExchangeAmount);
+            if (exchangeAmountUnit < 1) {
+                exchangeAmountUnit = 1;
+            }
+            int extractAmount = (availableAmount / exchangeAmountUnit) * exchangeAmountUnit;
+            if (extractAmount < minExchangeAmount) {
+                Log.other("黄金票🎫[余额不足]#当前[" + availableAmount + "]最低需[" + minExchangeAmount + "]");
+                consumeDone = true;
+                return;
+            }
+            String productId = "";
+            JSONObject product = result.optJSONObject("product");
+            if (product != null) {
+                productId = product.optString("productId");
+            } else if (result.has("productList")) {
+                JSONArray productList = result.optJSONArray("productList");
+                if (productList != null && productList.length() > 0) {
+                    productId = productList.optJSONObject(0).optString("productId");
+                }
+            } else if (assetInfo.has("mainExchangePrizeList")) {
+                JSONArray list = assetInfo.optJSONArray("mainExchangePrizeList");
+                if (list != null && list.length() > 0) {
+                    productId = list.optJSONObject(0).optString("bizNo");
+                }
+            } else if (assetInfo.has("footerExchangePrizeList")) {
+                JSONArray list = assetInfo.optJSONArray("footerExchangePrizeList");
+                if (list != null && list.length() > 0) {
+                    productId = list.optJSONObject(0).optString("bizNo");
+                }
+            } else {
+                JSONObject backupPrize = assetInfo.optJSONObject("backupPrize");
+                if (backupPrize != null && "GOLD".equalsIgnoreCase(backupPrize.optString("prizeType"))) {
+                    productId = backupPrize.optString("bizNo");
+                }
+            }
+            if (productId == null || productId.isEmpty()) {
+                Log.error("黄金票🎫[提取异常]未找到有效的基金ID");
+                return;
+            }
+            int bonusAmount = 0;
+            JSONObject bonusInfo = result.optJSONObject("bonusInfo");
+            if (bonusInfo != null) {
+                bonusAmount = bonusInfo.optInt("bonusAmount", 0);
+            }
+            String exchangeMoney = null;
+            JSONObject calcInfo = result.optJSONObject("calcInfo");
+            if (calcInfo != null) {
+                exchangeMoney = calcInfo.optString("exchangeMoney");
+            }
+            if (exchangeMoney == null || exchangeMoney.isEmpty()) {
+                exchangeMoney = String.format("%.2f", (double) extractAmount / 1000.0);
+            }
+            Log.i("黄金票🎫[开始提取]#计划[" + extractAmount + "份]预计[" + exchangeMoney
+                    + "元]持有[" + availableAmount + "]");
+            String submitRes = AntMemberRpcCall.submitConsume(extractAmount, productId, bonusAmount);
+            if (submitRes == null || submitRes.isEmpty()) {
+                Log.error("黄金票🎫[提取失败]接口无返回");
+                return;
+            }
+            JSONObject submitJson = new JSONObject(submitRes);
+            if (!goldTicketOk(TAG, submitJson)) {
+                String desc = submitJson.optString("resultDesc", submitJson.optString("memo"));
+                if (desc != null && !desc.isEmpty()) {
+                    Log.error("黄金票🎫[提取失败]" + desc);
+                }
+                return;
+            }
+            JSONObject submitResult = submitJson.optJSONObject("result");
+            String writeOffNo = submitResult != null ? submitResult.optString("writeOffNo") : "";
+            String successTitle = submitResult != null ? submitResult.optString("successTitle") : "";
+            if ((writeOffNo != null && !writeOffNo.isEmpty())
+                    || (successTitle != null && successTitle.contains("成功"))) {
+                Log.other("黄金票🎫[提取成功]#" + exchangeMoney + "元#" + extractAmount + "份");
+                consumeDone = true;
+            } else {
+                Log.error("黄金票🎫[提取失败]未返回核销码");
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        } finally {
+            if (consumeDone) {
+                Status.flagToday("goldTicket::consume");
+            }
         }
     }
     
@@ -1115,39 +1776,6 @@ public class AntMember extends BaseAntMember {
         }
     }
     
-    /**
-     * 收取黄金票
-     */
-    private void goldBillCollect(String signInfo) {
-        try {
-            String str = AntMemberRpcCall.goldBillCollect(signInfo);
-            JSONObject jsonObject = new JSONObject(str);
-            if (!jsonObject.optBoolean("success")) {
-                Log.i(TAG + ".goldBillCollect.goldBillCollect", jsonObject.optString("resultDesc"));
-                return;
-            }
-            JSONObject object = jsonObject.optJSONObject("result");
-            if (object == null) {
-                return;
-            }
-            JSONArray jsonArray = object.optJSONArray("collectedList");
-            if (jsonArray == null) {
-                return;
-            }
-            int length = jsonArray.length();
-            if (length == 0) {
-                return;
-            }
-            for (int i = 0; i < length; i++) {
-                Log.member("黄金票🙈[" + jsonArray.getString(i) + "]");
-            }
-            Log.member("黄金票🏦本次总共获得[" + JsonUtil.getValueByPath(object, "collectedCamp.amount") + "]");
-        }
-        catch (Throwable th) {
-            Log.i(TAG, "signIn err:");
-            Log.printStackTrace(TAG, th);
-        }
-    }
     //游戏中心任务
     
     /**

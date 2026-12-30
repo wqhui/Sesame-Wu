@@ -610,6 +610,14 @@ public class FileUtil {
         return file;
     }
 
+    public static File getGoldTicketTaskListMapFile() {
+        File file = new File(MAIN_DIRECTORY_FILE, "GoldTicketTask.json");
+        if (file.exists() && file.isDirectory()) {
+            file.delete();
+        }
+        return file;
+    }
+
     public static File getWelfareFundTaskListMapFile() {
         File file = new File(MAIN_DIRECTORY_FILE, "WelfareFundTask.json");
         if (file.exists() && file.isDirectory()) {

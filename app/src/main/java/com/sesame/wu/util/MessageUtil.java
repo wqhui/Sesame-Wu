@@ -529,6 +529,45 @@ public class MessageUtil {
      */
     private static final Map<String, Set<String>> TASK_WHITE_LIST = new HashMap<>();
 
+    /** 取该列表的预置黑名单（可变副本）：与 {@link TaskBlacklist#presetBlackList} 同一份单一真相 */
+    public static Set<String> presetBlackList(String module, String listTitle) {
+        return TaskBlacklist.presetBlackList(module, listTitle);
+    }
+
+    /**
+     * 按模块初始化的黑白名单批量写回配置字段（只增不删；白名单优先于预置黑名单；不删除用户手动项）。
+     */
+    public static void syncTaskBlackList(String displayName, String listTitle, Set<String> blackList,
+                                         Set<String> whiteList, SelectModelField field) {
+        if (field == null) {
+            return;
+        }
+        if (listTitle != null && whiteList != null && !whiteList.isEmpty()) {
+            TASK_WHITE_LIST.put(listTitle, new HashSet<>(whiteList));
+        }
+        Set<String> currentValues = field.getValue();
+        boolean added = false;
+        if (currentValues != null) {
+            for (String task : blackList) {
+                if (whiteList != null && whiteList.contains(task)) {
+                    continue;
+                }
+                if (!currentValues.contains(task)) {
+                    field.add(task, 0);
+                    added = true;
+                }
+            }
+        }
+        if (!added) {
+            return;
+        }
+        if (ConfigV2.save(UserIdMap.getCurrentUid(), false)) {
+            Log.record("黑白名单🈲" + displayName + "自动设置: " + field.getValue());
+        } else {
+            Log.record(displayName + "黑白名单设置失败");
+        }
+    }
+
     /**
      * 登记某任务列表的白名单（仅阻止自动拉黑添加，不删除任何已有条目）。
      */
