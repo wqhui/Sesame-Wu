@@ -123,7 +123,8 @@ public class ForestChouChouLe {
                                                 () -> AntForestRpcCall.finishTask(taskSceneCode, taskType))
                                         : GameTask.handleTargetUrlTask(
                                                 gameTarget, "lianyun_senlin_leyuan",
-                                                taskType + "#" + rightsTimes, gameHint, verifyDone);
+                                                taskType + "#" + rightsTimes, gameHint, verifyDone,
+                                                new GameTask.BlacklistTarget("AntForestHuntTaskList", taskType));
                                 if (gameOutcome == GameTask.GameReportOutcome.COMPLETED) {
                                     Log.forest("森林寻宝✅[" + taskName + "]已上报");
                                     doublecheck = true;

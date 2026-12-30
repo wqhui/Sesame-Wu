@@ -7,7 +7,6 @@ import com.sesame.wu.entity.AlipayAntFarmDrawMachineTaskList;
 import com.sesame.wu.entity.GameCenterMallItem;
 import com.sesame.wu.model.task.antForest.AntForestRpcCall;
 import com.sesame.wu.model.task.antGame.GameTask;
-import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.util.idMap.AntFarmDoFarmTaskListMap;
 import com.sesame.wu.util.idMap.AntFarmDrawMachineTaskListMap;
 import com.sesame.wu.util.idMap.GameCenterMallItemMap;
@@ -2513,7 +2512,8 @@ public class AntFarm extends ModelTask {
             GameTask.GameReportOutcome gameOutcome = pureBrowse ? GameTask.GameReportOutcome.NOT_GAME
                     : GameTask.handleTargetUrlTask(targetUrl, "zhuangyuan",
                             gameKey, title, hint,
-                            () -> TaskAttemptPolicy.isDone(probeFarmStatus(bizKey)));
+                            () -> TaskAttemptPolicy.isDone(probeFarmStatus(bizKey)),
+                            0, new GameTask.BlacklistTarget("AntFarmDoFarmTaskList", title));
             if (gameOutcome != GameTask.GameReportOutcome.NOT_GAME) {
                 isDoTask = gameOutcome == GameTask.GameReportOutcome.COMPLETED;
             } else if (!pureBrowse && ("Game".equals(task.optString("categorizationSecondLevel"))
@@ -4912,7 +4912,7 @@ public class AntFarm extends ModelTask {
                             int beforeUsed = beforeRights != null ? beforeRights.optInt("usedQuota", used) : used;
                             int beforeQuota = beforeRights != null ? beforeRights.optInt("quotaCanUse", quotaCanUse) : quotaCanUse;
                             // report 是异步线程，上报完立刻回读会读到旧状态，这里用同步版
-                            int successes = LegacyGameTask.Farm_ddply.reportSync("庄园", remainToTask, Log::farm);
+                            int successes = GameTask.Farm_ddply.reportSync("庄园", remainToTask);
                             if (successes > 0) {
                                 JSONObject afterJo = new JSONObject(AntFarmRpcCall.queryGameList());
                                 JSONObject afterRights = afterJo.optJSONObject("gameCenterDrawRights");

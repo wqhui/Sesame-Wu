@@ -116,7 +116,8 @@ public class AntForestPatrolRpcCall {
 
     /** 查询新版巡护任务列表（大富翁任务） */
     public static String listMonopolyTasks(String regionCode, String sceneCode) {
-        String args1 = "[{\"regionCode\":\"" + regionCode + "\",\"sceneCode\":\"" + sceneCode
+        // regionCode 必须放在 extend 内，服务端才按区域返回完整任务列表
+        String args1 = "[{\"extend\":{\"regionCode\":\"" + regionCode + "\"},\"sceneCode\":\"" + sceneCode
                 + "\",\"source\":\"ANTFOREST\",\"requestType\":\"RPC\""
                 + ",\"zoneId\":\"Asia/Shanghai\",\"uniqueId\":\"" + uniqueId() + "\"}]";
         return ApplicationHook.requestString("com.alipay.antieptask.listTaskopengreen", args1);

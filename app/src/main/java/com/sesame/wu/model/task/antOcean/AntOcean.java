@@ -566,7 +566,8 @@ public class AntOcean extends ModelTask {
                         () -> findReplicaTaskItem(taskType),
                         () -> AntOceanRpcCall.finishTask(sc, taskType),
                         () -> jsonOrNull(AntOceanRpcCall.receiveReplicaTaskAward(taskType)),
-                        () -> TaskAttemptPolicy.isDone(probeReplicaStatus(sc, taskType)));
+                        () -> TaskAttemptPolicy.isDone(probeReplicaStatus(sc, taskType)),
+                        null);
                 if (gs.outcome == GameTask.GameReportOutcome.COMPLETED) {
                     if (gs.claimedInside) {
                         Log.other("神奇海洋🐳完成并领取[" + taskTitle + "]奖励#获得[潘多拉能量*" + gs.gained + "]");
@@ -1203,7 +1204,8 @@ public class AntOcean extends ModelTask {
                                                   java.util.function.Supplier<JSONObject> itemSupplier,
                                                   java.util.function.Supplier<String> finishRpc,
                                                   java.util.function.Supplier<JSONObject> claimRpc,
-                                                  java.util.function.Supplier<Boolean> doneCheck) {
+                                                  java.util.function.Supplier<Boolean> doneCheck,
+                                                  GameTask.BlacklistTarget blacklistTarget) {
         if (taskBaseInfo == null || bizInfo == null) {
             return new OceanGameStep(GameTask.GameReportOutcome.NOT_GAME, false, 0);
         }
@@ -1281,7 +1283,7 @@ public class AntOcean extends ModelTask {
         }
         GameTask.GameReportOutcome gr = GameTask.handleTargetUrlTask(taskJumpUrl, defaultChannel,
                 sceneCode + "::" + taskType, title, hint,
-                () -> Boolean.TRUE.equals(doneCheck.get()), taskRequire);
+                () -> Boolean.TRUE.equals(doneCheck.get()), taskRequire, blacklistTarget);
         return new OceanGameStep(gr, false, 0);
     }
 
@@ -1393,7 +1395,8 @@ public class AntOcean extends ModelTask {
                     () -> findOceanTaskItem(sceneCode, taskType),
                     () -> AntOceanRpcCall.finishTask(sceneCode, taskType),
                     () -> jsonOrNull(AntOceanRpcCall.receiveTaskAward(sceneCode, taskType)),
-                    () -> TaskAttemptPolicy.isDone(probeOceanStatus(sceneCode, taskType)));
+                    () -> TaskAttemptPolicy.isDone(probeOceanStatus(sceneCode, taskType)),
+                    new GameTask.BlacklistTarget("AntOceanAntiepTaskList", taskTitle));
             if (gs.outcome == GameTask.GameReportOutcome.NOT_GAME) {
                 return false;
             }
@@ -1890,7 +1893,8 @@ public class AntOcean extends ModelTask {
                             () -> findAntfishTaskItem(taskType),
                             () -> AntOceanRpcCall.antfishFinishTask(taskType),
                             () -> jsonOrNull(AntOceanRpcCall.antfishReceiveTaskAward(taskType)),
-                            () -> TaskAttemptPolicy.isDone(probeAntfishStatus(taskType)));
+                            () -> TaskAttemptPolicy.isDone(probeAntfishStatus(taskType)),
+                            new GameTask.BlacklistTarget("AntOceanFishBlackList", taskTitle));
                     if (gs.outcome != GameTask.GameReportOutcome.NOT_GAME) {
                         if (gs.outcome == GameTask.GameReportOutcome.COMPLETED) {
                             if (gs.claimedInside) {

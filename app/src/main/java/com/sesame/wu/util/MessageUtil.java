@@ -14,11 +14,21 @@ import com.sesame.wu.data.ConfigV2;
 import com.sesame.wu.data.ModelFields;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.model.task.antMember.AntMember;
+import com.sesame.wu.util.idMap.AutoBlackListMap;
 import com.sesame.wu.util.idMap.UserIdMap;
 
 public class MessageUtil {
     private static final String TAG = MessageUtil.class.getSimpleName();
     private static final String UNKNOWN_TAG = "Unknown TAG";
+
+    /** 自动拉黑：模糊错误需连续命中的确认次数 */
+    private static final int BLACKLIST_CONFIRM_HITS = 3;
+    /** 自动拉黑：命中计数的有效期（天），超过该窗口未再命中则重新计数 */
+    private static final int BLACKLIST_CONFIRM_WINDOW_DAYS = 3;
+    /** 自动拉黑：满该天数后自动解禁并重试一次 */
+    private static final int BLACKLIST_RETRY_DAYS = 3;
+    /** 自动拉黑：解禁重试的最大次数，超过后永久拉黑、不再自动解禁 */
+    private static final int BLACKLIST_MAX_RETRY = 3;
 
     /**
      * 失败日志里响应体的最大长度。
@@ -600,8 +610,8 @@ public class MessageUtil {
 
     /**
      * 无客户端代报通道、由游戏服务端按真实游玩计数的任务专用自动拉黑入口。
-     * <p>与 M 的机制差异：我们暂未引入 AutoBlackListMap（自动黑名单台账），这里直接按
-     * 「模块 + 列表」映射写入黑名单列表（同一列表条目存在则不再重复写）。
+     * <p>按「模块 + 列表」映射写入黑名单列表；同一列表条目已存在且台账中无对应记录时不再重复写
+     * （否则会把已解禁待重试的任务立刻又拉黑）。
      */
     public static boolean autoBlackListGameTask(String listField, String blackKey) {
         if (listField == null || listField.isEmpty() || blackKey == null || blackKey.isEmpty()) {
@@ -612,17 +622,53 @@ public class MessageUtil {
             Log.i(TAG, "自动拉黑列表未登记:" + listField);
             return false;
         }
+        try {
+            AutoBlackListMap.ensureLoaded();
+            String key = autoBlackKey(target[0], listField, blackKey);
+            SelectModelField field = findTaskListField(target[0], listField);
+            if (field != null && field.getValue() != null && field.getValue().contains(blackKey)
+                    && !AutoBlackListMap.getMap().containsKey(key)) {
+                return false;
+            }
+        } catch (Throwable t) {
+            Log.err(TAG, "autoBlackListGameTask err:", t);
+            return false;
+        }
         MarkTaskBlackList(target[0], listField, target[1], blackKey);
         return true;
     }
 
     /**
-     * 核对后再拉黑（新版会员任务用）：本仓暂未引入自动黑名单台账（命中计数/自动解禁），
-     * 这里与 {@link #MarkTaskBlackList} 等价——调用方已经核对过「列表仍未完成」才走到这。
+     * 自动拉黑（需连续命中确认）：用于错误文案模糊、可能只是临时状态的任务。
+     * <p>连续命中 {@link #BLACKLIST_CONFIRM_HITS} 次才真正拉黑；未达标时只记录命中并打日志，
+     * 避免一次性的临时故障（活动当天未配置等）被永久跳过。
      */
     public static void MarkTaskBlackListConfirm(String ModelFieldsType, String listTitle,
                                                String TaskListName, String taskTitle) {
-        MarkTaskBlackList(ModelFieldsType, listTitle, TaskListName, taskTitle);
+        try {
+            String key = autoBlackKey(ModelFieldsType, listTitle, taskTitle);
+            // 必须先确保已从磁盘载入：AutoBlackListMap 是懒加载的，新进程里不调 ensureLoaded
+            // 会读不到历史记录，命中次数永远从 0 起算（表现为始终"第1/3次命中"，永远拉不上）
+            AutoBlackListMap.ensureLoaded();
+            AutoBlackRecord record = AutoBlackRecord.parse(AutoBlackListMap.get(key));
+            long today = todayIndex();
+            if (record == null || today - record.lastDay > BLACKLIST_CONFIRM_WINDOW_DAYS) {
+                record = new AutoBlackRecord();
+            }
+            if (record.hits + 1 < BLACKLIST_CONFIRM_HITS) {
+                record.hits = record.hits + 1;
+                record.lastDay = today;
+                record.blackDay = 0L;
+                AutoBlackListMap.put(key, record.format());
+                AutoBlackListMap.save();
+                Log.record("自动拉黑🕵️[" + TaskListName + "][" + taskTitle + "]可疑错误第"
+                        + record.hits + "/" + BLACKLIST_CONFIRM_HITS + "次命中，暂不拉黑");
+                return;
+            }
+            MarkTaskBlackList(ModelFieldsType, listTitle, TaskListName, taskTitle);
+        } catch (Throwable t) {
+            Log.err(TAG, "MarkTaskBlackListConfirm err:", t);
+        }
     }
 
     public static void MarkTaskBlackList(String ModelFieldsType, String listTitle, String TaskListName, String taskTitle) {
@@ -634,10 +680,11 @@ public class MessageUtil {
     }
 
     /**
-     * 【底线】交易/支付类任务：拉黑时打「永久」标记，日志上与普通自动拉黑区分。
+     * 【底线】交易/支付类任务：拉黑时打「永久」标记。
      *
-     * <p>本项目没有「满 N 天自动解禁」机制，所有拉黑本来就不会自动解禁，
-     * 故这里与 {@link #MarkTaskBlackList} 行为一致，只改日志文案。
+     * <p>不能写 {@code blackDay=今天}——那会进入「满 {@link #BLACKLIST_RETRY_DAYS} 天自动解禁重试」的
+     * 生命周期（要循环 {@link #BLACKLIST_MAX_RETRY} 次、约 9 天才变永久），期间任务会反复回到待办；
+     * 这里直接写 {@link #AutoBlackRecord#PERMANENT}，{@link #sweepExpiredBlackList} 永不解禁。
      *
      * <p><b>不走延迟拉黑缓冲</b>：缓冲的用途是「等任务列表核对后再决定是否拉黑」，
      * 而交易/支付类没有可核对的成功路径（绝不允许被伪申报做成）。
@@ -672,9 +719,181 @@ public class MessageUtil {
         }
         if (ConfigV2.save(UserIdMap.getCurrentUid(), false)) {
             Log.record((permanent ? "自动拉黑🔒永久" : "自动拉黑🏴") + "在[" + TaskListName + "]中添加["
-                    + taskTitle + "]黑名单:" + TaskSelectModelField.getValue());
+                    + taskTitle + "]黑名单:" + TaskSelectModelField.getValue()
+                    + (permanent ? "#交易/支付类，永不自动解禁" : ""));
+            // 记录拉黑日期，供「超期自动解禁重试」使用（只记自动项，用户手动加的不会被解禁）
+            if (permanent) {
+                recordAutoBlackPermanent(ModelFieldsType, listTitle, taskTitle);
+            } else {
+                recordAutoBlack(ModelFieldsType, listTitle, taskTitle);
+            }
         } else {
             Log.record("添加" + TaskListName + "黑名单失败：" + taskTitle);
+        }
+    }
+
+    /**
+     * 解禁超期的「自动拉黑」任务：自动拉黑满 {@link #BLACKLIST_RETRY_DAYS} 天后移出黑名单、重新尝试一次；
+     * 若再次失败会重新拉黑并重新计时。
+     * <p>只处理模块自动加入的项，用户手动加入的黑名单不受影响。
+     */
+    public static void sweepExpiredBlackList() {
+        try {
+            AutoBlackListMap.load();
+            if (AutoBlackListMap.getMap().isEmpty()) {
+                return;
+            }
+            long today = todayIndex();
+            boolean changed = false;
+            for (String key : new ArrayList<>(AutoBlackListMap.keys())) {
+                AutoBlackRecord record = AutoBlackRecord.parse(AutoBlackListMap.get(key));
+                if (record == null) {
+                    AutoBlackListMap.remove(key);
+                    changed = true;
+                    continue;
+                }
+                if (record.blackDay == AutoBlackRecord.PERMANENT) {
+                    // 已永久拉黑（解禁重试次数用尽），不再自动解禁
+                    continue;
+                }
+                if (record.blackDay == 0L) {
+                    // 未拉黑：仅「观察期」记录会在窗口过期后丢弃（解禁后的记录保留重试次数）
+                    if (record.retry == 0 && today - record.lastDay > BLACKLIST_CONFIRM_WINDOW_DAYS) {
+                        AutoBlackListMap.remove(key);
+                        changed = true;
+                    }
+                    continue;
+                }
+                if (today - record.blackDay < BLACKLIST_RETRY_DAYS) {
+                    continue;
+                }
+                String[] parts = key.split("\\|", 3);
+                if (parts.length < 3) {
+                    AutoBlackListMap.remove(key);
+                    changed = true;
+                    continue;
+                }
+                String taskTitle = parts[2];
+                SelectModelField field = findTaskListField(parts[0], parts[1]);
+                if (field != null) {
+                    field.remove(taskTitle);
+                    record.hits = 0;
+                    record.lastDay = today;
+                    record.blackDay = 0L;
+                    record.retry = record.retry + 1;
+                    // 保留重试次数，供「再失败满 BLACKLIST_MAX_RETRY 次则永久拉黑」判断
+                    AutoBlackListMap.put(key, record.format());
+                    Log.record("自动解禁🕊️[" + taskTitle + "]自动拉黑已满" + BLACKLIST_RETRY_DAYS + "天，移出黑名单重试(第"
+                            + record.retry + "/" + BLACKLIST_MAX_RETRY + "次)");
+                } else {
+                    AutoBlackListMap.remove(key);
+                }
+                changed = true;
+            }
+            AutoBlackListMap.save();
+            if (changed) {
+                ConfigV2.save(UserIdMap.getCurrentUid(), false);
+            }
+        } catch (Throwable t) {
+            Log.err(TAG, "sweepExpiredBlackList err:", t);
+        }
+    }
+
+    private static SelectModelField findTaskListField(String module, String listTitle) {
+        try {
+            ModelFields modelFields = ConfigV2.INSTANCE.getModelFieldsMap().get(module);
+            return modelFields == null ? null : (SelectModelField) modelFields.get(listTitle);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String autoBlackKey(String module, String listTitle, String taskTitle) {
+        return module + "|" + listTitle + "|" + taskTitle;
+    }
+
+    /** 当前天序号，用于按天比较 */
+    private static long todayIndex() {
+        return System.currentTimeMillis() / 86400000L;
+    }
+
+    private static void recordAutoBlack(String module, String listTitle, String taskTitle) {
+        try {
+            String key = autoBlackKey(module, listTitle, taskTitle);
+            // 同上：先确保载入，否则读不到旧的 retry，会把「解禁重试次数」反复重置为 0
+            AutoBlackListMap.ensureLoaded();
+            AutoBlackRecord old = AutoBlackRecord.parse(AutoBlackListMap.get(key));
+            AutoBlackRecord record = new AutoBlackRecord();
+            record.hits = 0;
+            record.lastDay = todayIndex();
+            record.retry = old == null ? 0 : old.retry;
+            if (record.retry >= BLACKLIST_MAX_RETRY) {
+                // 解禁重试满 BLACKLIST_MAX_RETRY 次仍失败：永久拉黑，不再自动解禁
+                record.blackDay = AutoBlackRecord.PERMANENT;
+                Log.record("自动拉黑🔒[" + taskTitle + "]解禁重试" + record.retry + "次仍失败，永久拉黑");
+            } else {
+                record.blackDay = todayIndex();
+            }
+            AutoBlackListMap.put(key, record.format());
+            AutoBlackListMap.save();
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 交易/支付类专用：直接记 {@link AutoBlackRecord#PERMANENT}，永不自动解禁。
+     * <p>{@code retry} 一并置为 {@link #BLACKLIST_MAX_RETRY}，即使日后被别的路径按常规拉黑也不会被解禁。
+     */
+    private static void recordAutoBlackPermanent(String module, String listTitle, String taskTitle) {
+        try {
+            String key = autoBlackKey(module, listTitle, taskTitle);
+            AutoBlackListMap.ensureLoaded();
+            AutoBlackRecord record = new AutoBlackRecord();
+            record.hits = 0;
+            record.lastDay = todayIndex();
+            record.retry = BLACKLIST_MAX_RETRY;
+            record.blackDay = AutoBlackRecord.PERMANENT;
+            AutoBlackListMap.put(key, record.format());
+            AutoBlackListMap.save();
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 自动拉黑记录：命中次数 / 最后命中天 / 拉黑天 / 解禁重试次数。
+     * <p>{@code blackDay}：{@code >0} 已拉黑；{@code 0} 未拉黑（观察中或已解禁待重试）；{@link #PERMANENT} 永久拉黑。
+     */
+    private static final class AutoBlackRecord {
+        private static final long PERMANENT = -1L;
+        private int hits;
+        private long lastDay;
+        private long blackDay;
+        private int retry;
+
+        private static AutoBlackRecord parse(String str) {
+            if (str == null || str.isEmpty()) {
+                return null;
+            }
+            String[] parts = str.split(";");
+            if (parts.length < 3) {
+                return null;
+            }
+            try {
+                AutoBlackRecord record = new AutoBlackRecord();
+                record.hits = Integer.parseInt(parts[0].trim());
+                record.lastDay = Long.parseLong(parts[1].trim());
+                record.blackDay = Long.parseLong(parts[2].trim());
+                record.retry = parts.length > 3 ? Integer.parseInt(parts[3].trim()) : 0;
+                return record;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        private String format() {
+            return hits + ";" + lastDay + ";" + blackDay + ";" + retry;
         }
     }
 

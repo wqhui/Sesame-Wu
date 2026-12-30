@@ -624,29 +624,24 @@ public class AntMember extends BaseAntMember {
     private void syncLegacyAdTaskBlackList() {
         try {
             Set<String> blackList = TaskBlacklist.presetBlackList("AntMember", "AntMemberAdTaskList");
+            // 系统项白名单：旧版主链路/福利金/积分等入口任务不被自动拉黑误伤
+            Set<String> whiteList = new LinkedHashSet<>();
+            whiteList.add("会员签到");
+            whiteList.add("会员积分");
+            whiteList.add("游戏中心");
+            whiteList.add("黄金票");
+            whiteList.add("福利金");
+            whiteList.add("网商银行");
+            whiteList.add("蚂蚁积分");
+            whiteList.add("攒积分");
             ConfigV2 config = ConfigV2.INSTANCE;
             ModelFields antMember = config.getModelFieldsMap().get("AntMember");
             SelectModelField field = (SelectModelField) antMember.get("AntMemberAdTaskList");
             if (field == null) {
                 return;
             }
-            Set<String> currentValues = field.getValue();
-            if (currentValues == null) {
-                return;
-            }
-            boolean added = false;
-            for (String task : blackList) {
-                if (!currentValues.contains(task)) {
-                    field.add(task, 0);
-                    added = true;
-                }
-            }
-            if (!added) {
-                return;
-            }
-            if (ConfigV2.save(UserIdMap.getCurrentUid(), false)) {
-                Log.record("黑白名单🈲会员任务（旧版）自动设置: " + field.getValue());
-            }
+            MessageUtil.syncTaskBlackList("会员任务（旧版）", "AntMemberAdTaskList",
+                    blackList, whiteList, field);
         } catch (Throwable t) {
             Log.i(TAG, "syncLegacyAdTaskBlackList err:");
             Log.printStackTrace(TAG, t);
@@ -3065,12 +3060,18 @@ public class AntMember extends BaseAntMember {
                 String recordId = null;
                 JSONObject responseObj = null;
 
-                // 时长类任务（COUNT_DOWN + shichang）：走普通 push 通道，但回读未推进时允许限轮重试
+                // 时长类任务（COUNT_DOWN）：记录 tid（回读未推进时允许限轮重试）
                 if ("COUNT_DOWN".equals(toCompleteVO.optString("taskType", ""))) {
                     countdownTids.add(taskTemplateId);
                 }
-                // 游戏标题任务：走统一游戏上报，不 join/push（push 会被 promiseActivityExtCheck 拒并被误拉黑）
-                if (GameTask.isGameTaskTitle(taskTitle) || GameTask.isGenericGameHubTitle(taskTitle)) {
+                // 今日已上报且回读确认状态没推进：不再重复上报（次日再试），避免每轮刷同一批
+                if (Status.hasFlagToday("AntMember::sesame::" + taskTitle)) {
+                    continue;
+                }
+                // 游戏标题任务：走统一游戏上报，不 join/push（push 会被 promiseActivityExtCheck 拒并被误拉黑）。
+                // 但时长游戏（COUNT_DOWN + shichang）必须走普通 push 通道：服务端信倒计时结束，不走动作码
+                if (!isSesameDurationGameTask(toCompleteVO)
+                        && (GameTask.isGameTaskTitle(taskTitle) || GameTask.isGenericGameHubTitle(taskTitle))) {
                     Log.member("芝麻信用💳[" + taskTitle + "]为游戏任务，改走统一游戏上报");
                     reportSesameGameTask(taskTitle, taskTemplateId,
                             extractSesameJumpUrl(toCompleteVO), toCompleteVO);
@@ -3124,11 +3125,6 @@ public class AntMember extends BaseAntMember {
                             continue;
                         }
                     }
-                }
-
-                // 今日已上报且回读确认状态没推进：不再重复上报（次日再试），避免每轮刷同一批
-                if (Status.hasFlagToday("AntMember::sesame::" + taskTitle)) {
-                    continue;
                 }
 
                 // 完成任务：三段链路 join → taskFeedback → push 须依次全部发送。
@@ -3310,7 +3306,8 @@ public class AntMember extends BaseAntMember {
         String hint = GameTask.buildTaskHint(taskTitle, vo);
         GameTask.GameReportOutcome outcome = GameTask.handleTargetUrlTask(
                 jumpUrl, "zmxyzmlrw", taskTemplateId, taskTitle, hint,
-                () -> probeSesameTaskDone(taskTemplateId));
+                () -> probeSesameTaskDone(taskTemplateId), 0,
+                new GameTask.BlacklistTarget("MemberCreditSesameTaskList", taskTitle));
         // 无论本次列表是否已确认完成，当日都不再对同一任务重复动作（避免每轮重刷）
         Status.flagToday("AntMember::sesame::" + taskTitle);
         Log.member("芝麻信用💳[" + taskTitle + "]游戏任务上报#结果=" + outcome);

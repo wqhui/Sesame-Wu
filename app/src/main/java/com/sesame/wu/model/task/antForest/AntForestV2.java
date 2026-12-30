@@ -83,7 +83,6 @@ import com.sesame.wu.model.normal.base.BaseModel;
 import com.sesame.wu.model.task.antFarm.AntFarm.TaskStatus;
 import com.sesame.wu.model.task.antFarm.AntFarmRpcCall;
 import com.sesame.wu.model.task.antGame.GameTask;
-import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.rpc.intervallimit.FixedOrRangeIntervalLimit;
 import com.sesame.wu.rpc.intervallimit.RpcIntervalLimit;
 import com.sesame.wu.rpc.intervallimit.IntervalLimit;
@@ -836,10 +835,6 @@ public class AntForestV2 extends ModelTask {
                 }
                 ForestEnergyInfo();
 
-                // 倍卡额外能量放到最后收：此时本轮的能量（含异步收取的好友能量）才累积完，
-                // 放在收取之前只能收到上一轮攒下的部分
-                collectRobExpandEnergy();
-
             }
         } catch (Throwable t) {
             Log.i(TAG, "AntForestV2.run err:");
@@ -863,6 +858,9 @@ public class AntForestV2 extends ModelTask {
             } catch (InterruptedException ie) {
                 Log.i(TAG, "执行中断-蚂蚁森林");
             }
+            // 倍卡额外能量放到最后收：此时本轮的能量（含异步收取的好友能量）才累积完，
+            // 放在收取之前只能收到上一轮攒下的部分
+            collectRobExpandEnergy();
             Statistics.save();
             FriendWatch.save();
             NotificationUtil.updateLastExecText("收:" + totalCollected + " 帮:" + totalHelpCollected);
@@ -3887,7 +3885,7 @@ public class AntForestV2 extends ModelTask {
                 // 每发一次就回读一次状态：达成所需次数协议未给出，以真实推进为准、不按固定次数硬发。
                 // 必须同步——异步版会让回读抢在请求之前，读到旧状态。
                 final String[] after = {sljydStatus};
-                int successes = LegacyGameTask.Forest_sljyd.reportSync("森林救援队", 1, null, () -> {
+                int successes = GameTask.Forest_sljyd.reportSync("森林救援队", 1, null, () -> {
                     TimeUtil.sleep(SLJYD_PROBE_INTERVAL_MS);
                     after[0] = queryEnergyRainSljydStatus();
                     return isSljydDone(after[0]);
@@ -4003,10 +4001,44 @@ public class AntForestV2 extends ModelTask {
                 // 2. 判断是否需要刷任务
                 int remainToTask = limitCount - usedCount;
                 if (remainToTask > 0) {
-                    LegacyGameTask.Forest_slxcc.report("森林", remainToTask, Log::forest);
+                    GameTask.Forest_slxcc.report("森林", remainToTask);
                 } else {
                     Log.record("今日森林乐园游戏任务已满额");
                 }
+            }
+
+            // 3. 「限时玩游戏得N次机会」类任务：完成条件是游戏侧上报，
+            //    报文在 taskBaseInfo.bizInfo（字符串）里，含 targetUrl(appId) 与 desc(游戏名+要求)
+            try {
+                JSONArray taskInfoList = jo.optJSONArray("taskInfoList");
+                for (int i = 0; taskInfoList != null && i < taskInfoList.length(); i++) {
+                    JSONObject task = taskInfoList.optJSONObject(i);
+                    if (task == null || !"TODO".equals(task.optString("taskStatus"))) {
+                        continue;
+                    }
+                    JSONObject base = task.optJSONObject("taskBaseInfo");
+                    String biz = base == null ? "" : base.optString("bizInfo");
+                    if (biz.isEmpty()) {
+                        continue;
+                    }
+                    JSONObject bi = new JSONObject(biz);
+                    String title = bi.optString("title");
+                    String desc = bi.optString("desc");
+                    String targetUrl = bi.optString("targetUrl");
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("appId=(\\d+)").matcher(targetUrl);
+                    if (!m.find()) {
+                        continue;
+                    }
+                    Log.i(TAG, "森林乐园🎮[" + title + "]#" + desc);
+                    if (GameTask.handleTargetUrlTask(targetUrl, "lianyun_senlin_leyuan",
+                            base == null ? title : base.optString("taskType", title), desc, null)
+                            != GameTask.GameReportOutcome.NOT_GAME) {
+                        Log.forest("森林乐园✅[" + title + "]已上报");
+                    }
+                }
+            } catch (Throwable t) {
+                Log.record("森林乐园⚠️限时游戏任务处理失败:" + t.getMessage());
             }
 
         } catch (CancellationException e) {
