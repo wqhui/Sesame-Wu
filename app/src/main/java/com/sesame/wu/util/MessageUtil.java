@@ -122,6 +122,10 @@ public class MessageUtil {
 
     public static void printErrorMessage(String tag, JSONObject jo, String errorMessageField) {
         try {
+            // 已领取/已完结这类幂等应答不是故障：不打印，避免每轮补做都刷一条「未知」告警
+            if (isAlreadyDone(jo)) {
+                return;
+            }
             if (isUnsupportedRpc(jo)) {
                 // 400000040「不支持rpc调用」不代表任务做不了（调用方会转另一种实现方案）：
                 // 只写运行日志、不记模块错误，避免把预期失败当成错误刷屏
@@ -329,6 +333,10 @@ public class MessageUtil {
         try {
             if (jo == null) {
                 Log.i(listTitle, "JSON对象为空");
+                return;
+            }
+            // 400000040「不支持rpc调用」是预期失败：调用方会走备用接口/伪申报完成，绝不在此拉黑
+            if (isUnsupportedRpc(jo)) {
                 return;
             }
             // 统一分类守卫：只有「稳定不可完成」才允许拉黑。
@@ -965,6 +973,33 @@ public class MessageUtil {
         }
         pending.add(action);
         return true;
+    }
+
+    /** 失败文案可能所在的字段（各接口字段不统一，不能只扫 desc） */
+    private static final String[] FAIL_TEXT_FIELDS = {
+            "desc", "resultDesc", "resultView", "memo", "errorMsg", "errorMessage", "resultMsg"
+    };
+
+    /**
+     * 幂等类「此前已生效」应答：服务端明确表示该动作已经做过（已领取 / 已完结 / 无法重复领取）。
+     * <p>这类应答是重复调用撞上既有结果的正常态，不是故障：不写失败日志、不拉黑。
+     */
+    public static boolean isAlreadyDone(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        for (String field : FAIL_TEXT_FIELDS) {
+            String text = jo.optString(field, "");
+            if (text.isEmpty()) {
+                continue;
+            }
+            if (text.contains("已领取") || text.contains("已完结")
+                    || text.contains("无法重复领取") || text.contains("重复领取")
+                    || text.contains("已经领取") || text.contains("已领完")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

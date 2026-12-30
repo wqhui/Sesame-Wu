@@ -525,6 +525,11 @@ public class ForestChouChouLe {
                 Log.forest("森林寻宝🧾完成[" + taskName + "]");
                 return Outcome.DONE;
             }
+            // 服务端答「任务已完结」（400000030）：此前已上报成功，等价于完成，不要再走到「未完成」/拉黑
+            if (MessageUtil.isAlreadyDone(result)) {
+                Log.forest("森林寻宝✅[" + taskName + "]任务已完结，按完成处理");
+                return Outcome.DONE;
+            }
             if (MessageUtil.isRetryable(result) || MessageUtil.isServerBusy(result)) {
                 return Outcome.RETRY;
             }

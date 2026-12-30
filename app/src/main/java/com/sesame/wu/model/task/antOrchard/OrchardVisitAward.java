@@ -45,8 +45,9 @@ public final class OrchardVisitAward {
                 Log.i(TAG, "回访奖励探测无返回");
                 return;
             }
-            if (!Boolean.TRUE.equals(MessageUtil.checkResultCode(TAG, probe))) {
-                Status.flagToday(FLAG_CLAIM, userId);
+            if (!Boolean.TRUE.equals(MessageUtil.checkSuccess(TAG, probe))) {
+                // 失败不静默：留痕方便排查（原实现只记 Log.i，用户看不到）
+                Log.record("芭芭农场🎁回访奖励[探测失败]#" + probe.optString("memo", probe.optString("desc", "")));
                 return;
             }
             if (!probe.optBoolean("canCollect", false)) {
@@ -64,7 +65,7 @@ public final class OrchardVisitAward {
                     Log.i(TAG, "回访奖励领取无返回");
                     return;
                 }
-                if (!Boolean.TRUE.equals(MessageUtil.checkResultCode(TAG, claim))) {
+                if (!Boolean.TRUE.equals(MessageUtil.checkSuccess(TAG, claim))) {
                     Log.record("芭芭农场🎁回访奖励[领取失败"
                             + claim.optString("resultDesc", claim.optString("memo", "")) + "]");
                     return;

@@ -87,6 +87,15 @@ public final class OrchardTeamIntimacy {
     }
 
     private static boolean ok(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        // mtop 接口的成功标志是 ret[0] 以 SUCCESS 开头（如 "SUCCESS::调用成功"），
+        // 没有 success/desc/resultCode 字段——只看 checkResultCode 会把成功一律误判成失败
+        JSONArray ret = jo.optJSONArray("ret");
+        if (ret != null && ret.length() > 0 && ret.optString(0, "").startsWith("SUCCESS")) {
+            return true;
+        }
         try {
             return Boolean.TRUE.equals(MessageUtil.checkResultCode(TAG, jo));
         } catch (Throwable t) {
@@ -160,6 +169,7 @@ public final class OrchardTeamIntimacy {
             JSONObject info = queryTeamInfo();
             if (info == null) {
                 // 无返回不落标记：当天还有后续轮次，下一轮再试
+                Log.record("芭芭农场⚠️亲密度[队伍查询无返回][下轮重试]");
                 return;
             }
             String ret = retOf(info);

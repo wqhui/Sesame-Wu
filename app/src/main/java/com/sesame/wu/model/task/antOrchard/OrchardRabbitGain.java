@@ -83,12 +83,12 @@ public final class OrchardRabbitGain {
             String raw = MtopCaller.call(ApplicationHook.getClassLoader(), API_SNAPSHOT, "1.0",
                     snapshotBody(), "{\"referer\":\"" + REFERER + "\"}", TTID, false, true, 15000);
             if (raw == null || raw.isEmpty()) {
-                Log.i(TAG, "快照补查无返回");
+                Log.record("芭芭农场🐰兔子[补查快照无返回]");
                 return null;
             }
             JSONObject data = new JSONObject(raw).optJSONObject("data");
             if (data == null) {
-                Log.i(TAG, "快照补查 data 为空");
+                Log.record("芭芭农场🐰兔子[补查快照无data]");
                 return null;
             }
             JSONObject self = data.optJSONObject("selfProduct");
@@ -97,7 +97,7 @@ public final class OrchardRabbitGain {
                 self = extra == null ? null : extra.optJSONObject("selfProduct");
             }
             if (self == null) {
-                Log.i(TAG, "快照补查无 selfProduct");
+                Log.record("芭芭农场🐰兔子[补查快照无selfProduct]");
                 return null;
             }
             double amount = parseAmount(self);
@@ -105,7 +105,7 @@ public final class OrchardRabbitGain {
             Log.i(TAG, "快照补查 amount=" + amount + " max=" + maxAmount);
             return new double[]{amount, maxAmount};
         } catch (Throwable t) {
-            Log.i(TAG, "快照补查失败: " + t);
+            Log.record("芭芭农场🐰兔子[补查快照失败]#" + t);
             return null;
         }
     }
@@ -143,7 +143,7 @@ public final class OrchardRabbitGain {
             String raw = MtopCaller.call(ApplicationHook.getClassLoader(), API_COLLECT, "1.0",
                     body(), "{\"referer\":\"" + REFERER + "\"}", TTID, true, true, 15000);
             if (raw == null || raw.isEmpty()) {
-                Log.i(TAG, "collect 无返回, amount=" + amount);
+                Log.record("芭芭农场🐰兔子[收取无返回]#amount=" + amount);
                 return;
             }
             JSONObject jo = new JSONObject(raw);

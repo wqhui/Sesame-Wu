@@ -841,11 +841,16 @@ public class AntOrchard extends ModelTask {
     private static Outcome attemptFinishOptionalPlayTask(String sceneCode, String taskType, String label) {
         try {
             JSONObject jo = new JSONObject(AntOrchardRpcCall.finishDrawTask(sceneCode, taskType));
-            MessageUtil.checkResultCodeAndMarkTaskBlackList("AntOrchardTaskList", label, jo);
-            TimeUtil.sleep(500);
-            if (MessageUtil.checkSuccess(TAG, jo)) {
-                Log.farm("农场乐园🧾️完成[" + label + "]");
-                return Outcome.DONE;
+            // 400000040「不支持rpc调用」/ 400000001「任务未配置」属预期失败：静默、不拉黑，交备用方案
+            boolean expectedFail = MessageUtil.isUnsupportedRpc(jo)
+                    || "400000001".equals(jo.optString("code", "").trim());
+            if (!expectedFail) {
+                MessageUtil.checkResultCodeAndMarkTaskBlackList("AntOrchardTaskList", label, jo);
+                TimeUtil.sleep(500);
+                if (MessageUtil.checkSuccess(TAG, jo)) {
+                    Log.farm("农场乐园🧾️完成[" + label + "]");
+                    return Outcome.DONE;
+                }
             }
             if (MessageUtil.isRetryable(jo) || MessageUtil.isServerBusy(jo)) {
                 return Outcome.RETRY;
@@ -2023,11 +2028,17 @@ public class AntOrchard extends ModelTask {
         try {
             // 注意：这里 taskId 作为 taskType 参数传递（该 RPC 的参数名就叫 taskType）
             JSONObject jo = new JSONObject(AntOrchardRpcCall.finishTask(sceneCode, taskId));
-            // 响应触发的拉黑先入缓冲：列表确认完成则丢弃（见 TaskAttemptPolicy）
-            MessageUtil.checkResultCodeAndMarkTaskBlackList("AntOrchardTaskList", title, jo);
-            if (MessageUtil.checkSuccess(TAG, jo)) {
-                Log.farm("肥料任务🧾完成[" + title + "]");
-                return Outcome.DONE;
+            // 首选接口对多数任务必然回 400000040「不支持rpc调用」/ 400000001「任务未配置」，属预期失败：
+            // 静默判定，交给备用方案与任务列表核对，不打印告警也不拉黑
+            boolean expectedFail = MessageUtil.isUnsupportedRpc(jo)
+                    || "400000001".equals(jo.optString("code", "").trim());
+            if (!expectedFail) {
+                // 响应触发的拉黑先入缓冲：列表确认完成则丢弃（见 TaskAttemptPolicy）
+                MessageUtil.checkResultCodeAndMarkTaskBlackList("AntOrchardTaskList", title, jo);
+                if (MessageUtil.checkSuccess(TAG, jo)) {
+                    Log.farm("肥料任务🧾完成[" + title + "]");
+                    return Outcome.DONE;
+                }
             }
             if (MessageUtil.isRetryable(jo) || MessageUtil.isServerBusy(jo)) {
                 return Outcome.RETRY;
