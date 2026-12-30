@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.sesame.wu.model.task.antGame.GameCenterPlayRpcCall;
-import com.sesame.wu.model.task.antGame.LegacyGameTask;
+import com.sesame.wu.model.task.antGame.GameTask;
 import com.sesame.wu.util.Log;
 import com.sesame.wu.util.Status;
 
@@ -88,8 +88,8 @@ public final class GoldenBeansGameCenter {
                     if (Status.hasFlagToday(skipFlag(item))) {
                         continue;
                     }
+                    // 已收录直接用；未收录的交给 resolveOrDiscover 现场识别（每 appId 每天一次）
                     if ((item.hasPendingReward() || remainingDraws > 0)
-                            && LegacyGameTask.matchAppId(item.getAppId()) != null
                             && !attempted.contains(item.key() + ":" + remainingDraws)) {
                         candidate = item;
                         break;
@@ -108,18 +108,24 @@ public final class GoldenBeansGameCenter {
                 }
 
                 attempted.add(candidate.key() + ":" + remainingDraws);
-                LegacyGameTask gameTask = LegacyGameTask.matchAppId(candidate.getAppId());
+                // 候选的 iepTaskId 就是该游戏的动作码，直接作为 action 交给协议上报
+                GameTask gameTask = GameTask.resolveOrDiscover(candidate.getAppId(),
+                        goldenbeansRpcCall.GAME_CHANNEL, candidate.getTaskId(),
+                        "金豆乐园:" + candidate.getAppId(), null);
                 if (gameTask == null) {
                     continue;
                 }
-                int remaining = Math.max(candidate.remainingRewards(), remainingDraws);
+                // 只补该游戏自己还缺的次数，不再按全局剩余额度放大
+                int remaining = Math.max(candidate.remainingRewards(), 0);
+                if (remaining <= 0) {
+                    continue;
+                }
                 Log.goldenBeans("金豆乐园🎮游玩[" + gameTask.getTitle() + "]#目标[" + remaining + "]");
                 GoldenBeansSupport.pause(interval);
                 // 金豆乐园场景必须使用专用上报渠道 "goldenbean"，否则游戏服接受上报（code=1）
                 // 但支付宝侧权益不推进，表现为「砸蛋/游戏任务无效」
-                // 进度日志必须走金豆通道：GameTask 是共享模块，不显式传入就会落进「其他记录」
-                int successes = gameTask.reportDetailed("金豆乐园:" + gameTask.getTitle(), remaining,
-                        goldenbeansRpcCall.GAME_CHANNEL, true, Log::goldenBeans).getSuccessfulReports();
+                int successes = gameTask.reportSync("金豆乐园:" + gameTask.getTitle(), remaining,
+                        goldenbeansRpcCall.GAME_CHANNEL);
                 if (successes <= 0) {
                     // 单款失败只跳过该款、继续尝试其它款（candidate 已进 attempted，本轮不会重选）；
                     // 原先直接 return 会中断整个乐园流程，导致当天砸蛋次数填不满
