@@ -1,8 +1,10 @@
 package com.sesame.wu.model.task.antForest;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -13,6 +15,8 @@ import com.sesame.wu.util.Status;
 import com.sesame.wu.util.Log;
 import com.sesame.wu.util.MessageUtil;
 import com.sesame.wu.util.Statistics;
+import com.sesame.wu.util.StringUtil;
+import com.sesame.wu.util.TimeUtil;
 import com.sesame.wu.model.task.antForest.AntForestRpcCall;
 
 /**
@@ -23,13 +27,12 @@ public class WhackMole {
     private static final String TAG = "WhackMole";
     private static final String SOURCE = "senlinguangchangdadishu";
     private static final String EXEC_FLAG = "forest::whackMole::executed";
-    /** 今日失败次数（累计值）：失败不再直接锁全天，累计到 MAX_FAILURES 才停手 */
     private static final String FAIL_FLAG = EXEC_FLAG + "::fail";
     /** 今日失败次数上限：失败不锁全天，但也不能无限重发请求 */
     private static final int MAX_FAILURES = 3;
     
     private static volatile int totalGames = 5;
-    private static volatile int moleCount = 15; // 单局击打数上限，<=0 表示不限制
+    private static volatile int moleCount = 15; // 单局击打次数上限，<=0 表示不限制
     private static final long ROUND_DURATION_MS = 6000L; // 单局时长：「6秒拼手速」
     private static final ExecutorService EXECUTOR = new ThreadPoolExecutor(
             Runtime.getRuntime().availableProcessors() * 2,
@@ -54,29 +57,64 @@ public class WhackMole {
     public static class GameSession {
         private final String token;
         private final int roundNumber;
-        /**
-         * 本局服务端下发的地鼠 id。
-         * 为什么要带着它：结算只认服务端认可的击打记录，只能用这里下发、并真正打过的 id，
-         * 不能再像旧实现那样提交写死的 1..20。
-         */
+        /** 本局服务端下发的地鼠 id，按出现顺序排列 */
         private final List<Long> moleIds;
-        
-        public GameSession(String token, int roundNumber, List<Long> moleIds) {
+        /** 带 bubbleId 的地鼠：需要主动击打，能量随击打回执返回 */
+        private final Set<Long> bubbleIds;
+        /** 普通地鼠：不需要击打，结算时提交 */
+        private final List<Long> settleIds;
+        private final long startedAt;
+        /** 本局时长与地鼠出现间隔，均取服务端配置 */
+        private final long durationMs;
+        private final long intervalMs;
+
+        public GameSession(String token, int roundNumber, List<Long> moleIds, Set<Long> bubbleIds,
+                           List<Long> settleIds, long startedAt, long durationMs, long intervalMs) {
             this.token = token;
             this.roundNumber = roundNumber;
             this.moleIds = moleIds;
+            this.bubbleIds = bubbleIds;
+            this.settleIds = settleIds;
+            this.startedAt = startedAt;
+            this.durationMs = durationMs;
+            this.intervalMs = intervalMs;
         }
-        
+
         public String getToken() {
             return token;
         }
-        
+
         public int getRoundNumber() {
             return roundNumber;
         }
-        
+
         public List<Long> getMoleIds() {
             return moleIds;
+        }
+
+        public Set<Long> getBubbleIds() {
+            return bubbleIds;
+        }
+
+        public List<Long> getSettleIds() {
+            return settleIds;
+        }
+
+        public long getStartedAt() {
+            return startedAt;
+        }
+
+        public long getDurationMs() {
+            return durationMs;
+        }
+
+        public long getIntervalMs() {
+            return intervalMs;
+        }
+
+        /** 本局应当结算的时刻 */
+        public long getSettlesAt() {
+            return startedAt + durationMs;
         }
     }
     public static Boolean closeWhackMole() {
@@ -119,13 +157,11 @@ public class WhackMole {
             return;
         }
         // 今日已完成，或失败次数已达上限
-        // 为什么要有这一层：失败时不再无条件落当日标记，改成累计失败次数，
-        // 但失败次数到上限也必须停手，否则每一轮巡查都会重发整批开局请求
         if (Status.hasFlagToday(EXEC_FLAG) || Status.getIntFlagToday(FAIL_FLAG) >= MAX_FAILURES) {
             return;
         }
         isRunning = true;
-        
+
         boolean finished = false;
         try {
             switch (mode) {
@@ -136,34 +172,29 @@ public class WhackMole {
                     finished = runAggressiveMode();
                     break;
             }
-            // 当日标记只在真正完成时落；失败只累加次数
-            // 为什么不再无条件 flagToday：旧逻辑失败一次就把当天锁死，再也等不到重试
-            if (finished) {
-                Status.flagToday(EXEC_FLAG);
-            } else {
-                // 失败不直接锁全天，但累计到上限就停手，避免每轮重发整批请求
-                int failures = Status.getIntFlagToday(FAIL_FLAG) + 1;
-                Status.setIntFlagToday(FAIL_FLAG, failures);
-                if (failures >= MAX_FAILURES) {
-                    Log.forest("森林能量⏭️打地鼠今日已失败" + failures + "次，不再重试");
-                } else {
-                    Log.forest("森林能量⏭️打地鼠本次未完成(第" + failures + "次失败)，稍后重试");
-                }
-            }
         } catch (Exception e) {
             Log.printStackTrace("打地鼠异常:", e);
         } finally {
             isRunning = false;
-            Log.record("运行状态🎮打地鼠已重置");
         }
+        if (finished) {
+            Status.flagToday(EXEC_FLAG);
+        } else {
+            // 失败不直接锁全天，但累计到上限就停手，避免每轮重发整批请求
+            int failures = Status.getIntFlagToday(FAIL_FLAG) + 1;
+            Status.setIntFlagToday(FAIL_FLAG, failures);
+            if (failures >= MAX_FAILURES) {
+                Log.record("森林能量⏭️打地鼠今日已失败" + failures + "次，不再重试");
+            }
+        }
+        Log.record("运行状态🎮打地鼠已重置");
     }
     
     // ================= [ 兼容模式：对应 old 系列 RPC ] =================
-    /** @return 是否真正完成（成功走到结算）；失败返回 false，交给失败计数重试 */
     private static boolean runCompatibleMode() {
         try {
             long startTs = System.currentTimeMillis();
-            
+
             // 1. 开始游戏 (使用 oldstartWhackMole)
             String startRespStr = AntForestRpcCall.oldstartWhackMole(SOURCE);
             JSONObject response = new JSONObject(startRespStr);
@@ -240,6 +271,7 @@ public class WhackMole {
             int gained = Math.max(total, hitEnergy);
             if (gained > 0) {
                 Statistics.addData(Statistics.DataType.COLLECTED, gained);
+                Statistics.save();
             }
             return true;
         } catch (Throwable t) {
@@ -250,9 +282,8 @@ public class WhackMole {
     
     // ================= [ 激进模式：对应 标准系列 RPC ] =================
     /**
-     * 逐局「开始 → 逐个 whackMole → 用真正打中的地鼠 id 结算」。
-     * <p>为什么必须改成这样：旧实现只批量调用 startSingleRound 开局，整个方法没有一次 whackMole 调用，
-     * 结算时又提交写死的 1..20 假 id，服务端不可能认可，所以激进模式从来没有真正击打过地鼠。
+     * 逐局「开始 → 逐个 whackMole → 用本局下发的 id 结算」。
+     * 旧实现只开多局、从不出手，结算提交写死的 1..20，等于白跑一轮。
      */
     private static boolean runAggressiveMode() {
         int totalEnergy = 0;
@@ -264,12 +295,11 @@ public class WhackMole {
                 // 开不了下一局（次数用尽/接口失败）：剩余轮次不再尝试
                 break;
             }
-            long roundStart = System.currentTimeMillis();
             List<Long> hitIds = whackRound(session);
             hitTotal += hitIds.size();
             try {
-                // 单局 6 秒：打得太快就补足剩余时长，否则结算时这局还没结束
-                long sleepTime = ROUND_DURATION_MS - (System.currentTimeMillis() - roundStart);
+                // 结算要等本局时长走完：提前提交服务端会认为游戏未结束
+                long sleepTime = session.getSettlesAt() - System.currentTimeMillis();
                 if (sleepTime > 0) {
                     Thread.sleep(sleepTime);
                 }
@@ -277,7 +307,7 @@ public class WhackMole {
                 Thread.currentThread().interrupt();
                 break;
             }
-            int roundEnergy = settleStandardRound(session, hitIds);
+            int roundEnergy = settleStandardRound(session);
             totalEnergy += roundEnergy;
             playedRounds++;
             Log.i(TAG + ".round", "第" + roundNum + "局：可打" + session.getMoleIds().size()
@@ -294,14 +324,11 @@ public class WhackMole {
                 Statistics.addData(Statistics.DataType.COLLECTED, totalEnergy);
                 Statistics.save();
             }
-        } else {
-            Log.forest("森林能量⏭️打地鼠激进模式一局都没开成");
         }
-        // 拿到能量、确实命中过、或今日次数已用完(canPlayToday=false)都算完成；
-        // 一局都没开成且不是次数用尽，才返回 false 交给失败计数重试
-        return totalEnergy > 0 || hitTotal > 0 || Status.hasFlagToday(EXEC_FLAG);
+        // 次数用尽或已拿到能量才算完成；一局都没开成/整轮无收益则返回 false，留给下一轮重试
+        return totalEnergy > 0 || Status.hasFlagToday(EXEC_FLAG);
     }
-    
+
     /**
      * 启动单局游戏（激进模式），同时解析本局地鼠列表供逐只击打
      */
@@ -312,102 +339,138 @@ public class WhackMole {
             if (!MessageUtil.checkSuccess(TAG, startResp)) {
                 return null;
             }
-            
-            // 检查今日是否可玩
             if (!startResp.optBoolean("canPlayToday", true)) {
-                // 次数确实用完了：这是完成态，直接落当日标记，不必再重试
                 Status.flagToday(EXEC_FLAG);
-                Log.forest("森林能量⏭️打地鼠今日次数已用完");
+                Log.record("森林能量⏭️打地鼠今日次数已用完");
                 return null;
             }
-            
             String token = startResp.optString("token", "");
             if (token.isEmpty()) {
                 Log.i(TAG + ".start", "第" + round + "局未返回 token");
                 return null;
             }
-            // 必须把服务端下发的地鼠 id 带在会话里：只有这些 id 才能用于后续击打与结算
             JSONArray moleInfo = startResp.optJSONArray("moleInfo");
-            List<Long> moleIds = new ArrayList<>();
-            if (moleInfo != null) {
-                for (int i = 0; i < moleInfo.length(); i++) {
-                    JSONObject mole = moleInfo.optJSONObject(i);
-                    if (mole == null) {
-                        continue;
-                    }
-                    long moleId = mole.optLong("id", 0L);
-                    if (moleId > 0L) {
-                        moleIds.add(moleId);
-                    }
+            if (moleInfo == null || moleInfo.length() == 0) {
+                Log.i(TAG + ".start", "第" + round + "局未返回 moleInfo");
+                return null;
+            }
+            // 时长与出现间隔以服务端配置为准，缺失时按 6 秒均分
+            JSONObject config = startResp.optJSONObject("config");
+            long durationMs = config != null ? config.optLong("duration", 0L) * 1000L : 0L;
+            if (durationMs <= 0L) {
+                durationMs = ROUND_DURATION_MS;
+            }
+            long intervalMs = config != null ? config.optLong("intervalTime", 0L) : 0L;
+            if (intervalMs <= 0L) {
+                intervalMs = Math.max(1L, durationMs / moleInfo.length());
+            }
+            List<Long> moleIds = new ArrayList<>(moleInfo.length());
+            Set<Long> bubbleIds = new HashSet<>();
+            List<Long> settleIds = new ArrayList<>();
+            for (int i = 0; i < moleInfo.length(); i++) {
+                JSONObject mole = moleInfo.optJSONObject(i);
+                if (mole == null) {
+                    continue;
+                }
+                long moleId = mole.optLong("id", 0L);
+                if (moleId <= 0L) {
+                    continue;
+                }
+                moleIds.add(moleId);
+                if (mole.has("bubbleId")) {
+                    bubbleIds.add(moleId);
+                } else if ("NORMAL".equals(mole.optString("type", "NORMAL"))) {
+                    // 普通地鼠不击打，能量靠结算提交
+                    settleIds.add(moleId);
                 }
             }
             if (moleIds.isEmpty()) {
                 Log.i(TAG + ".start", "第" + round + "局未返回 moleInfo");
                 return null;
             }
-            return new GameSession(token, round, moleIds);
+            return new GameSession(token, round, moleIds, bubbleIds, settleIds,
+                    System.currentTimeMillis(), durationMs, intervalMs);
         } catch (Exception e) {
             Log.printStackTrace("启动第" + round + "局异常:", e);
             return null;
         }
     }
-    
-    /**
-     * 逐只击打本局地鼠，返回击打回执确认成功的 id。
-     * <p>为什么只返回成功的 id：结算只认服务端认可的击打记录，提交未打中的 id 会让整局结算作废。
-     */
+
+    /** 按服务端下发的出现时点击打冒泡地鼠，返回击打回执成功的 id（仅用于统计） */
     private static List<Long> whackRound(GameSession session) {
         List<Long> moleIds = session.getMoleIds();
-        int limit = moleCount > 0 ? Math.min(moleCount, moleIds.size()) : moleIds.size();
-        List<Long> hitIds = new ArrayList<>(limit);
-        String firstFailDesc = null;
-        for (int i = 0; i < limit; i++) {
+        Set<Long> bubbleIds = session.getBubbleIds();
+        List<Long> hitIds = new ArrayList<>();
+        String firstFail = null;
+        long settlesAt = session.getSettlesAt();
+        int attempts = 0;
+        for (int i = 0; i < moleIds.size() && !bubbleIds.isEmpty(); i++) {
+            // 按出现时点对齐：在地鼠出现前发送会被服务端判为无效击打
+            long appearsAt = session.getStartedAt() + i * session.getIntervalMs();
+            if (appearsAt >= settlesAt) {
+                break;
+            }
+            TimeUtil.sleep(Math.max(0L, appearsAt - System.currentTimeMillis()));
+            if (System.currentTimeMillis() >= settlesAt) {
+                break;
+            }
             long moleId = moleIds.get(i);
+            if (!bubbleIds.contains(moleId)) {
+                continue;
+            }
+            if (moleCount > 0 && attempts >= moleCount) {
+                break;
+            }
+            attempts++;
             try {
                 String raw = AntForestRpcCall.whackMole(moleId, session.getToken(), SOURCE);
                 JSONObject jo = new JSONObject(raw);
                 if (jo.optBoolean("success") || jo.optBoolean("isSuccess")) {
                     hitIds.add(moleId);
-                } else if (firstFailDesc == null) {
-                    firstFailDesc = jo.optString("resultDesc", "success=false");
+                } else if (firstFail == null) {
+                    firstFail = raw;
                 }
             } catch (Throwable t) {
                 // 单只失败不影响其余地鼠，但首个失败原因要留痕，否则整局 0 击中无从判断
-                if (firstFailDesc == null) {
-                    firstFailDesc = String.valueOf(t);
+                if (firstFail == null) {
+                    firstFail = t.toString();
                 }
             }
         }
-        if (hitIds.isEmpty() && firstFailDesc != null) {
-            Log.i(TAG + ".whack", "第" + session.getRoundNumber() + "局全部未命中，首个失败: " + firstFailDesc);
+        if (hitIds.isEmpty() && firstFail != null) {
+            Log.i(TAG + ".whack", "第" + session.getRoundNumber() + "局全部未命中，首个响应: "
+                    + StringUtil.truncate(firstFail, 200));
         }
         return hitIds;
     }
-    
+
     /**
-     * 结算单局游戏（激进模式）：只提交真正打中的 id
+     * 结算单局游戏（激进模式）。
+     * <p>提交普通地鼠 id：冒泡地鼠的能量已随击打回执发放，再提交不会重复计能量；
+     * 结算与击打回执无关，回执全失败也照常结算。
      */
-    private static int settleStandardRound(GameSession session, List<Long> hitIds) {
-        if (hitIds.isEmpty()) {
-            // 一个都没打中就别结算了：提交空列表只会换来一次无效请求
-            Log.i(TAG + ".settlement", "第" + session.getRoundNumber() + "局没有击中地鼠，跳过结算");
+    private static int settleStandardRound(GameSession session) {
+        List<Long> settleIds = session.getSettleIds();
+        if (settleIds.isEmpty()) {
+            settleIds = session.getMoleIds();
+        }
+        if (settleIds.isEmpty()) {
+            Log.i(TAG + ".settlement", "第" + session.getRoundNumber() + "局没有可结算的地鼠，跳过结算");
             return 0;
         }
         try {
-            List<String> ids = new ArrayList<>(hitIds.size());
-            for (Long id : hitIds) {
+            List<String> ids = new ArrayList<>(settleIds.size());
+            for (Long id : settleIds) {
                 ids.add(String.valueOf(id));
             }
             String respStr = AntForestRpcCall.settlementWhackMole(session.getToken(), ids, SOURCE);
             JSONObject resp = new JSONObject(respStr);
             if (MessageUtil.checkSuccess(TAG, resp)) {
-                int energy = resp.optInt("totalEnergy", 0);
-                Log.i(TAG + ".settlement", "第" + session.getRoundNumber() + "局结算：提交" + ids.size()
-                        + "个地鼠，+" + energy + "g");
-                return energy;
+                return resp.optInt("totalEnergy", 0);
             }
-            Log.i(TAG + ".settlement", "第" + session.getRoundNumber() + "局结算失败: "
-                    + resp.optString("resultDesc", "resultCode=" + resp.optString("resultCode")));
+            // 结算被拒时留原始响应，便于区分限流与 id 无效
+            Log.i(TAG + ".settlement", "第" + session.getRoundNumber() + "局结算未成功: "
+                    + StringUtil.truncate(respStr, 200));
         } catch (Exception e) {
             Log.printStackTrace("结算第" + session.getRoundNumber() + "局失败:", e);
         }
