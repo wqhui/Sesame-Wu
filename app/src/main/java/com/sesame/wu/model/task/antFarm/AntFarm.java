@@ -572,6 +572,11 @@ public class AntFarm extends ModelTask {
                 family();
             }
 
+            // 亲密家庭请客与特殊食品都会消耗美食：先让家庭请客完成，再用剩余美食
+            if (useSpecialFood.getValue()) {
+                useSpecialFood();
+            }
+
             // 开宝箱
             if (drawGameCenterAward.getValue()) {
                 drawGameCenterAward();
@@ -842,18 +847,6 @@ public class AntFarm extends ModelTask {
                         if (MessageUtil.checkMemo(TAG, jo)) {
                             Log.farm("惊喜礼包🎁[" + foodSubType + "*" + foodCount + "]");
                         }
-                    }
-                }
-            }
-
-            if (useSpecialFood.getValue()) {
-                if (jo.has("cuisineList")) {
-                    JSONArray cuisineList = jo.optJSONArray("cuisineList");
-                    if (cuisineList == null) {
-                        return null;
-                    }
-                    if (AnimalInteractStatus.HOME.name().equals(ownerAnimal.animalInteractStatus) && !AnimalFeedStatus.SLEEPY.name().equals(ownerAnimal.animalFeedStatus) && Status.canUseSpecialFoodToday()) {
-                        useFarmFood(cuisineList);
                     }
                 }
             }
@@ -3193,6 +3186,37 @@ public class AntFarm extends ModelTask {
         return list;
     }
 
+    /**
+     * 使用特殊食品（美食）喂鸡：放在亲密家庭之后执行，确保家庭请客优先消耗美食。
+     *
+     * <p>先同步动物状态刷新 ownerAnimal 与 cuisineList，再判断小鸡是否在家并喂食。
+     */
+    private void useSpecialFood() {
+        try {
+            if (!Status.canUseSpecialFoodToday()) {
+                return;
+            }
+            String resp = AntFarmRpcCall.syncAnimalStatus(ownerFarmId);
+            JSONObject jo = new JSONObject(resp);
+            if (!MessageUtil.checkMemo(TAG, jo)) {
+                return;
+            }
+            parseSyncAnimalStatusResponse(resp);
+            if (!AnimalInteractStatus.HOME.name().equals(ownerAnimal.animalInteractStatus)
+                    || AnimalFeedStatus.SLEEPY.name().equals(ownerAnimal.animalFeedStatus)
+                    || !Status.canUseSpecialFoodToday()) {
+                return;
+            }
+            JSONArray cuisineList = jo.optJSONArray("cuisineList");
+            if (cuisineList != null && cuisineList.length() > 0) {
+                useFarmFood(cuisineList);
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "useSpecialFood err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
     private void useFarmFood(JSONArray cuisineList) {
         try {
             List<JSONObject> list = getSortedCuisineList(cuisineList);
@@ -3815,11 +3839,8 @@ public class AntFarm extends ModelTask {
             if (!MessageUtil.checkSuccess(TAG, jo)) {
                 return;
             }
-            if (!jo.has("spuItemInfoVo")) {
-                return;
-            }
-            JSONObject spuItemInfoVo = jo.optJSONObject("spuItemInfoVO");
-            getSkuInfoByItemInfoVO(spuItemInfoVo);
+            // getMallItemDetail 的真实响应顶层是 mallItemDetail（不是 spuItemInfoVO）
+            parseMallItemDetail(jo.optJSONObject("mallItemDetail"));
         } catch (Throwable th) {
             Log.i(TAG, "getSkuInfoBySpuId err:");
             Log.printStackTrace(TAG, th);
@@ -3833,15 +3854,24 @@ public class AntFarm extends ModelTask {
             if (!MessageUtil.checkSuccess(TAG, jo)) {
                 return;
             }
-            // optJSONObject 可能返回 null：原来这里是 getJSONObject，改成 opt 后必须补判空
-            JSONObject mallItemDetail = jo.optJSONObject("mallItemDetail");
-            if (mallItemDetail == null || !mallItemDetail.has("mallSubItemDetailList")) {
+            parseMallItemDetail(jo.optJSONObject("mallItemDetail"));
+        } catch (Throwable th) {
+            Log.i(TAG, "getSkuInfoByItemInfoVO err:");
+            Log.printStackTrace(TAG, th);
+        }
+    }
+
+    /** 解析 getMallItemDetail 的 mallItemDetail，SKU 入库并保存映射。 */
+    private void parseMallItemDetail(JSONObject mallItemDetail) {
+        try {
+            if (mallItemDetail == null) {
                 return;
             }
             JSONArray mallSubItemDetailList = mallItemDetail.optJSONArray("mallSubItemDetailList");
             if (mallSubItemDetailList == null) {
                 return;
             }
+            String spuId = mallItemDetail.optString("spuId", "");
             for (int i = 0; i < mallSubItemDetailList.length(); i++) {
                 JSONObject skuModel = mallSubItemDetailList.optJSONObject(i);
                 if (skuModel == null) {
@@ -3849,7 +3879,10 @@ public class AntFarm extends ModelTask {
                 }
                 String skuId = skuModel.optString("skuId", "");
                 String skuName = skuModel.optString("skuName", "");
-                if (!skuModel.has("spuId")) {
+                if (skuId.isEmpty() || skuName.isEmpty()) {
+                    continue;
+                }
+                if (!skuModel.has("spuId") && !spuId.isEmpty()) {
                     skuModel.put("spuId", spuId);
                 }
                 skuInfo.put(skuId, skuModel);
@@ -3857,7 +3890,7 @@ public class AntFarm extends ModelTask {
             }
             GameCenterMallItemMap.save(UserIdMap.getCurrentUid());
         } catch (Throwable th) {
-            Log.i(TAG, "getSkuInfoByItemInfoVO err:");
+            Log.i(TAG, "parseMallItemDetail err:");
             Log.printStackTrace(TAG, th);
         }
     }
