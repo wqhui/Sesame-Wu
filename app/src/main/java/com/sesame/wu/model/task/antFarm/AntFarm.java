@@ -3667,9 +3667,8 @@ public class AntFarm extends ModelTask {
                             Log.record("小鸡乐园🎖️[" + title + "]领奖失败:" + joReceived);
                         }
                         TimeUtil.sleep(500);
-                    } else if ("VIEW".equals(actionType)
-                            && ("TODO".equals(taskStatus) || "RECEIVED".equals(taskStatus))) {
-                        // 浏览任务：TODO 需先完成；RECEIVED 但次数未满属于可重复任务
+                    } else if ("TODO".equals(taskStatus) || "RECEIVED".equals(taskStatus)) {
+                        // 浏览/游戏/时长任务：TODO 需先完成；RECEIVED 但次数未满属于可重复任务
                         int rightsTimes = task.optInt("rightsTimes");
                         int rightsTimesLimit = task.optInt("rightsTimesLimit");
                         if ("RECEIVED".equals(taskStatus) && rightsTimesLimit > 0 && rightsTimes >= rightsTimesLimit) {
@@ -3685,6 +3684,39 @@ public class AntFarm extends ModelTask {
                                 + (rightsTimesLimit > 1 ? "#" + rightsTimes : "");
                         String label = rightsTimesLimit > 1
                                 ? title + "(" + (rightsTimes + 1) + "/" + rightsTimesLimit + ")" : title;
+                        // 开箱类任务（累计开箱 N 个）由开箱流程处理，申报对它是无效动作，跳过申报
+                        if ("ACC_UNWRAP".equals(actionType) || "UNWRAP".equals(actionType)
+                                || LEYUAN_OPEN_BOX_TASK_TYPE.equals(taskType)) {
+                            if (!Status.hasFlagToday("farm::optionalplay::unwrapSkip::" + taskType)) {
+                                Status.flagToday("farm::optionalplay::unwrapSkip::" + taskType);
+                                Log.record("小鸡乐园⏭️[" + title + "]#开箱类任务由开箱流程处理，跳过申报");
+                            }
+                            continue;
+                        }
+                        // 非浏览类（游戏/倒计时/时长）任务：统一游戏上报（倒计时极速结项），不走伪申报
+                        if (!"VIEW".equals(actionType)) {
+                            java.util.function.BooleanSupplier verifyDone =
+                                    () -> TaskAttemptPolicy.isDone(probeOptionalPlayStatus(sceneCode, taskType));
+                            GameTask.GameReportOutcome gameOutcome = GameTask.isCountDownGameTask(bizInfo)
+                                    ? GameTask.finishDurationTaskFast(
+                                            "farmOpt::" + sceneCode + "/" + taskType + "#" + rightsTimes,
+                                            verifyDone,
+                                            () -> AntFarmRpcCall.finishTask(taskType, sceneCode))
+                                    : GameTask.handleTargetUrlTask(
+                                            bizInfo.optString("targetUrl", ""), "zhuangyuan",
+                                            taskType + "#" + rightsTimes, label, verifyDone,
+                                            new GameTask.BlacklistTarget("AntFarmDrawMachineTaskList", title));
+                            if (gameOutcome != GameTask.GameReportOutcome.NOT_GAME) {
+                                if (gameOutcome == GameTask.GameReportOutcome.COMPLETED) {
+                                    Log.farm("小鸡乐园✅[" + label + "]已上报");
+                                    progressed = true;
+                                } else {
+                                    Log.record("小鸡乐园🎮[" + label + "]已尝试上报#结果=" + gameOutcome);
+                                }
+                                continue;
+                            }
+                            // 识别不出游戏 appId / 纯浏览判据命中：仍走下方原策略
+                        }
                         // 走统一策略：完成后按列表核对，400000040 时由策略代为伪申报；
                         // 做不了的当天只试一次、临时故障留待下一轮
                         TaskAttemptPolicy.Site playSite = new TaskAttemptPolicy.Site(

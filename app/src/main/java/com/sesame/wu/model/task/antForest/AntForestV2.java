@@ -82,6 +82,7 @@ import com.sesame.wu.model.normal.answerAI.AnswerAI;
 import com.sesame.wu.model.normal.base.BaseModel;
 import com.sesame.wu.model.task.antFarm.AntFarm.TaskStatus;
 import com.sesame.wu.model.task.antFarm.AntFarmRpcCall;
+import com.sesame.wu.model.task.antGame.GameTask;
 import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.rpc.intervallimit.FixedOrRangeIntervalLimit;
 import com.sesame.wu.rpc.intervallimit.RpcIntervalLimit;
@@ -4150,6 +4151,65 @@ public class AntForestV2 extends ModelTask {
                         // 单次任务保持原 key，语义不变。
                         String label = TaskStatus.FINISHED.name().equals(taskStatus)
                                 ? title + "(" + (rightsTimes + 1) + "/" + rightsTimesLimit + ")" : title;
+                        // 多档浮球浏览（multiStageVisitFloatBallParams 多档时长 / LIULAN_GROUP）：一档一结并领档
+                        JSONArray stages = task.optJSONArray("multiStageVisitFloatBallParams");
+                        if ((stages != null && stages.length() > 0) || "LIULAN_GROUP".equals(groupId)) {
+                            int gotBefore = task.optInt("alreadyReceiveAwardCount", 0);
+                            GameTask.MultiStageResult ms = GameTask.runMultiStageTask(
+                                    () -> probeForestOptionalItem(sceneCode, taskType),
+                                    () -> AntForestRpcCall.finishTask(sceneCode, taskType),
+                                    () -> {
+                                        try {
+                                            JSONObject cur = probeForestOptionalItem(sceneCode, taskType);
+                                            String src = cur != null
+                                                    ? cur.optString("source", "ch_appcenter__chsub_9patch")
+                                                    : "ch_appcenter__chsub_9patch";
+                                            JSONObject awardJo = new JSONObject(AntForestRpcCall
+                                                    .receiveTaskAwardopengreen(src, sceneCode, taskType));
+                                            return MessageUtil.checkSuccess(TAG, awardJo);
+                                        } catch (Throwable t) {
+                                            return false;
+                                        }
+                                    });
+                            JSONObject afterItem = probeForestOptionalItem(sceneCode, taskType);
+                            int gained = Math.max(0, (afterItem != null
+                                    ? afterItem.optInt("alreadyReceiveAwardCount", gotBefore) : gotBefore) - gotBefore);
+                            if (ms.finishedAll) {
+                                Status.flagToday("forest::optionalplay::award::" + sceneCode + "/" + taskType);
+                            }
+                            if (gained > 0) {
+                                Log.forest("森林乐园🎖️领取[" + title + "]奖励[" + gained + "g能量]");
+                                Statistics.addData(Statistics.DataType.COLLECTED, gained);
+                                totalCollected += gained;
+                            }
+                            Log.record("森林乐园🎈多档浮球[" + title + "]推进#已领=" + gained
+                                    + "#finishedAll=" + ms.finishedAll);
+                            progressed = true;
+                            continue;
+                        }
+                        // 游戏类任务（非开箱）：统一游戏上报入口（厂商协议 + 游戏行为兜底），不走伪申报
+                        {
+                            java.util.function.BooleanSupplier verifyDone =
+                                    () -> TaskAttemptPolicy.isDone(probeOptionalPlayStatus(sceneCode, taskType));
+                            GameTask.GameReportOutcome gameOutcome = GameTask.isCountDownGameTask(bizInfo)
+                                    ? GameTask.finishDurationTaskFast(
+                                            "forestOpt::" + sceneCode + "/" + taskType + "#" + rightsTimes,
+                                            verifyDone,
+                                            () -> AntForestRpcCall.finishTask(sceneCode, taskType))
+                                    : GameTask.handleTargetUrlTask(
+                                            bizInfo.optString("targetUrl", ""), "lianyun_senlin_leyuan",
+                                            taskType + "#" + rightsTimes, label, verifyDone,
+                                            new GameTask.BlacklistTarget("AntForestVitalityTaskList", title));
+                            if (gameOutcome != GameTask.GameReportOutcome.NOT_GAME) {
+                                if (gameOutcome == GameTask.GameReportOutcome.COMPLETED) {
+                                    Log.forest("森林乐园✅[" + label + "]已上报");
+                                    progressed = true;
+                                } else {
+                                    Log.record("森林乐园🎮[" + label + "]已尝试上报#结果=" + gameOutcome);
+                                }
+                                continue;
+                            }
+                        }
                         String policyKey = "forest::optionalplay::" + sceneCode + "/" + taskType
                                 + (rightsTimesLimit > 1 ? "#" + rightsTimes : "");
                         // 走统一策略：400000040 时由 TaskAttemptPolicy 代为 doFarmTask 伪申报；
@@ -4218,6 +4278,24 @@ public class AntForestV2 extends ModelTask {
      * <p>不能借用活力值任务的探针（{@code listTaskopengreen}）——乐园任务不在那个列表里，
      * 会恒匹配不到而被当成 {@code GONE}（已消失=已完成），把"做不了"误判成"已完成"。
      */
+    /** 森林乐园多档循环的列表探针：重拉 queryOptionalPlay 的 taskList 取该任务最新项，取不到返回 null。 */
+    private static JSONObject probeForestOptionalItem(String sceneCode, String taskType) {
+        try {
+            JSONObject jo = new JSONObject(AntForestRpcCall.queryOptionalPlay());
+            JSONObject playInfo = jo.optJSONObject("taskTriggerPlayInfo");
+            JSONArray list = playInfo == null ? null : playInfo.optJSONArray("taskList");
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject t = list.optJSONObject(i);
+                if (t != null && taskType.equals(t.optString("taskType"))
+                        && sceneCode.equals(t.optString("sceneCode"))) {
+                    return t;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private static TaskAttemptPolicy.ProbeResult probeOptionalPlayStatus(String sceneCode, String taskType) {
         // 任务数组嵌在 taskTriggerPlayInfo 内层
         return TaskAttemptPolicy.probeByNestedList(TAG, AntForestRpcCall::queryOptionalPlay,
