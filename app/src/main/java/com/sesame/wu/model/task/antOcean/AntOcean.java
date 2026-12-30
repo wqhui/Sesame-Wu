@@ -20,6 +20,7 @@ import com.sesame.wu.entity.AlipayUser;
 import com.sesame.wu.hook.ApplicationHook;
 import com.sesame.wu.hook.Toast;
 import com.sesame.wu.model.base.TaskAlternative;
+import com.sesame.wu.model.task.antGame.GameTask;
 import com.sesame.wu.model.base.TaskCommon;
 import com.sesame.wu.model.task.antFarm.AntFarm.TaskStatus;
 import com.sesame.wu.model.task.antForest.AntForestRpcCall;
@@ -1620,7 +1621,18 @@ public class AntOcean extends ModelTask {
                 }
                 // 处理其他 TODO 状态任务
                 if ("TODO".equals(taskStatus)) {
-                    if (antfishFinishTask(taskTitle, taskType)) {
+                    boolean fishDone;
+                    // 浮球/浏览时长任务直接本家 finishTask 极速结项，避免 taskType 含 huishou 等字样被当回收交易拦截
+                    if (GameTask.isFloatBallDurationTask(taskBaseInfo)) {
+                        int fRights = taskRights != null ? taskRights.optInt("rightsTimes", 0) : 0;
+                        fishDone = GameTask.finishDurationTaskFast("fish::" + taskType + "#" + fRights,
+                                () -> TaskAttemptPolicy.isDone(probeAntfishStatus(taskType)),
+                                () -> AntOceanRpcCall.antfishFinishTask(taskType))
+                                == GameTask.GameReportOutcome.COMPLETED;
+                    } else {
+                        fishDone = antfishFinishTask(taskTitle, taskType);
+                    }
+                    if (fishDone) {
                         if (antfishReceiveTaskAward(taskType)) {
                             Log.forest("摸鱼任务🎖️领取[" + taskTitle + "]获得摸鱼次数*" + awardCount);
                         }

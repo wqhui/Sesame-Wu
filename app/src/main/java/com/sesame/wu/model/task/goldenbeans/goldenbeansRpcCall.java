@@ -268,6 +268,19 @@ public class goldenbeansRpcCall {
     }
 
     /** 金猫矿工抓取 */
+    /** 完成矿工额外时长任务（GAME_30s 浮球类）：finishTask 直接发放挖矿次数，须回读 miner.index 核对。 */
+    public static String finishMinerExtraTask(String taskId, String sceneCode) throws Exception {
+        JSONObject params = new JSONObject();
+        params.put("outBizNo", taskId + "_" + System.currentTimeMillis());
+        params.put("requestType", "NORMAL");
+        params.put("sceneCode", sceneCode);
+        params.put("source", "antorchard");
+        params.put("taskType", taskId);
+        params.put("userId", com.sesame.wu.util.idMap.UserIdMap.getCurrentUid());
+        params.put("version", VERSION);
+        return request("com.alipay.antiep.finishTask", params);
+    }
+
     public static String grabBean(String grabResult, String itemId) throws Exception {
         JSONObject params = new JSONObject();
         params.put("bizType", FARM_BIZ_TYPE);
