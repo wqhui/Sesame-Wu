@@ -3033,6 +3033,8 @@ public class AntMember extends BaseAntMember {
             // 本轮已上报的任务（templateId → 标题）及上报前完成度，用于回读校验
             LinkedHashMap<String, String> reported = new LinkedHashMap<>();
             LinkedHashMap<String, Integer> beforeComplete = new LinkedHashMap<>();
+            // 时长类独立任务：单次未落状态可能只是服务端延迟，限轮重试
+            Set<String> countdownTids = new HashSet<>();
             for (int i = 0; i < toCompleteVOS.length(); i++) {
                 JSONObject toCompleteVO = toCompleteVOS.optJSONObject(i);
                 if (toCompleteVO == null) {
@@ -3062,6 +3064,18 @@ public class AntMember extends BaseAntMember {
                 String s = null;
                 String recordId = null;
                 JSONObject responseObj = null;
+
+                // 时长类任务（COUNT_DOWN + shichang）：走普通 push 通道，但回读未推进时允许限轮重试
+                if ("COUNT_DOWN".equals(toCompleteVO.optString("taskType", ""))) {
+                    countdownTids.add(taskTemplateId);
+                }
+                // 游戏标题任务：走统一游戏上报，不 join/push（push 会被 promiseActivityExtCheck 拒并被误拉黑）
+                if (GameTask.isGameTaskTitle(taskTitle) || GameTask.isGenericGameHubTitle(taskTitle)) {
+                    Log.member("芝麻信用💳[" + taskTitle + "]为游戏任务，改走统一游戏上报");
+                    reportSesameGameTask(taskTitle, taskTemplateId,
+                            extractSesameJumpUrl(toCompleteVO), toCompleteVO);
+                    continue;
+                }
 
                 // 官方链路为三段：PromiseRpcManager.joinActivity（拿 data.recordId）
                 // → CreditAccumulateStrategyRpcManager.taskFeedback → PromiseRpcManager.pushActivity（带 recordId）
@@ -3136,6 +3150,12 @@ public class AntMember extends BaseAntMember {
                 JSONObject pushJo = new JSONObject(AntMemberRpcCall.finishSesameTask(recordId));
                 TimeUtil.sleep(500);
                 if ("ILLEGAL_ARGUMENT".equals(pushJo.optString("resultCode"))) {
+                    // 游戏类任务的 push 必被校验拒，不能因此永久拉黑——留给游戏上报通道
+                    if (GameTask.isGameTaskTitle(taskTitle) || GameTask.isGenericGameHubTitle(taskTitle)) {
+                        Status.flagToday("AntMember::sesame::" + taskTitle);
+                        Log.member("芝麻信用💳[" + taskTitle + "]#游戏任务push被拒#不拉黑，交游戏上报");
+                        continue;
+                    }
                     // 真实跳转类任务不可能自动完成，服务端固定拒 push：一次即拉黑，该错误不再打印
                     MessageUtil.MarkTaskBlackList("AntMember", "MemberCreditSesameTaskList", "芝麻粒任务", taskTitle);
                     Log.member("芝麻信用💳[" + taskTitle + "]#真实跳转类，无法自动完成，已加入黑名单");
@@ -3227,11 +3247,24 @@ public class AntMember extends BaseAntMember {
                     int nowNum = slash <= 0 ? 0 : Integer.parseInt(progress.substring(0, slash));
                     int needNum = slash <= 0 ? 1 : Integer.parseInt(progress.substring(slash + 1));
                     if (nowNum <= beforeNum) {
-                        // 未推进：今日不再重试，避免每轮刷同一批。
-                        // 不自动拉黑——这类任务服务端要求真实参与，但状态可能异步未落，
-                        // 一次未推进不足以判定"做不了"，留给用户手动勾选黑名单
-                        Log.member("芝麻信用💳[" + title + "]上报未生效#仍为(" + progress + "天)，今日不再重试");
-                        Status.flagToday("AntMember::sesame::" + title);
+                        if (countdownTids.contains(tid)) {
+                            // 时长类多次任务单次未落状态可能只是延迟：限轮重试，不置整天停试
+                            String retryKey = "AntMember::sesameCdRetry::" + tid;
+                            int tries = Status.getIntFlagToday(retryKey);
+                            if (tries < 3) {
+                                Status.setIntFlagToday(retryKey, tries + 1);
+                                Log.member("芝麻信用💳[" + title + "]本轮剩余次数暂未推进#当前(" + progress + ")，下轮再试");
+                            } else {
+                                Log.member("芝麻信用💳[" + title + "]多次尝试暂未推进#仍为(" + progress + ")，今日不再重试");
+                                Status.flagToday("AntMember::sesame::" + title);
+                            }
+                        } else {
+                            // 未推进：今日不再重试，避免每轮刷同一批。
+                            // 不自动拉黑——这类任务服务端要求真实参与，但状态可能异步未落，
+                            // 一次未推进不足以判定"做不了"，留给用户手动勾选黑名单
+                            Log.member("芝麻信用💳[" + title + "]上报未生效#仍为(" + progress + "天)，今日不再重试");
+                            Status.flagToday("AntMember::sesame::" + title);
+                        }
                     } else if (nowNum >= needNum) {
                         Log.member("芝麻信用💳完成任务[" + title + "]#(" + progress + "天)");
                     } else {
@@ -3264,6 +3297,75 @@ public class AntMember extends BaseAntMember {
         }
     }
     
+    /** 芝麻时长游戏（如「玩60秒xx」）：服务端按倒计时结束 push 完结记录判定，无需真实等满时间；区别于 zhuanhua 转化任务。 */
+    private static boolean isSesameDurationGameTask(JSONObject vo) {
+        return vo != null
+                && "COUNT_DOWN".equals(vo.optString("taskType", ""))
+                && "shichang".equals(vo.optString("gameTaskType", ""));
+    }
+
+    /** 芝麻粒里的任务/转化类游戏任务：走统一游戏上报，只当日防重，绝不因 push 被拒而永久拉黑。 */
+    private boolean reportSesameGameTask(String taskTitle, String taskTemplateId, String jumpUrl,
+                                         JSONObject vo) {
+        String hint = GameTask.buildTaskHint(taskTitle, vo);
+        GameTask.GameReportOutcome outcome = GameTask.handleTargetUrlTask(
+                jumpUrl, "zmxyzmlrw", taskTemplateId, taskTitle, hint,
+                () -> probeSesameTaskDone(taskTemplateId));
+        // 无论本次列表是否已确认完成，当日都不再对同一任务重复动作（避免每轮重刷）
+        Status.flagToday("AntMember::sesame::" + taskTitle);
+        Log.member("芝麻信用💳[" + taskTitle + "]游戏任务上报#结果=" + outcome);
+        return outcome == GameTask.GameReportOutcome.COMPLETED;
+    }
+
+    /** 芝麻粒任务列表探针：对应 templateId 标记已完成、或已不在 toCompleteVOS 待完成列表视为完成。 */
+    private static boolean probeSesameTaskDone(String taskTemplateId) {
+        try {
+            JSONObject jo = new JSONObject(AntMemberRpcCall.CreditAccumulateStrategyRpcManager());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return false;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            if (data == null) {
+                return false;
+            }
+            JSONArray list = data.optJSONArray("toCompleteVOS");
+            if (list == null) {
+                return false;
+            }
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject vo = list.optJSONObject(i);
+                if (vo == null || !taskTemplateId.equals(vo.optString("templateId", ""))) {
+                    continue;
+                }
+                return vo.optBoolean("finishFlag", false)
+                        || "已完成".equals(vo.optString("actionText", ""));
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.i(TAG, "probeSesameTaskDone err:" + t.getMessage());
+            return false;
+        }
+    }
+
+    /** 从芝麻粒任务对象里提取跳转链接或 appId（供统一游戏上报解析游戏 appId）。 */
+    private static String extractSesameJumpUrl(JSONObject vo) {
+        if (vo == null) {
+            return "";
+        }
+        for (String key : new String[]{"targetUrl", "jumpUrl", "url", "actionUrl", "linkUrl", "schemeUrl"}) {
+            String u = vo.optString(key, "");
+            if (!u.isEmpty() && GameTask.extractGameAppId(u) != null) {
+                return u;
+            }
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("appId(?:%3D|=|\"\\s*:\\s*\")(\\d{12,})").matcher(vo.toString());
+        if (m.find()) {
+            return "alipays://platformapi/startapp?appId=" + m.group(1);
+        }
+        return "";
+    }
+
     /**
      * 从任务列表取本任务进行中的记录：recordId 须为字符串且仍在进行中，
      * 同一任务出现多条不一致记录时返回 null（视为列表数据可疑，调用方应跳过本轮）。
