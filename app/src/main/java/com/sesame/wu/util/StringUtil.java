@@ -117,6 +117,17 @@ public class StringUtil {
     }
 
 
+    /** 截断长文本（日志用）：超长时拼接省略与总字数，避免刷屏 */
+    public static String truncate(String text, int maxLength) {
+        if (text == null) {
+            return "";
+        }
+        if (maxLength <= 0 || text.length() <= maxLength) {
+            return text;
+        }
+        return text.substring(0, maxLength) + "…(共" + text.length() + "字)";
+    }
+
     /** JSON 字符串转义：拼请求体时把用户输入/服务端文本直接拼进双引号里会破环 JSON */
     public static String escapeJson(String text) {
         if (text == null) {

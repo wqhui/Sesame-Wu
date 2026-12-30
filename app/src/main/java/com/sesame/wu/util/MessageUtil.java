@@ -577,6 +577,15 @@ public class MessageUtil {
         return true;
     }
 
+    /**
+     * 核对后再拉黑（新版会员任务用）：本仓暂未引入自动黑名单台账（命中计数/自动解禁），
+     * 这里与 {@link #MarkTaskBlackList} 等价——调用方已经核对过「列表仍未完成」才走到这。
+     */
+    public static void MarkTaskBlackListConfirm(String ModelFieldsType, String listTitle,
+                                               String TaskListName, String taskTitle) {
+        MarkTaskBlackList(ModelFieldsType, listTitle, TaskListName, taskTitle);
+    }
+
     public static void MarkTaskBlackList(String ModelFieldsType, String listTitle, String TaskListName, String taskTitle) {
         // 延迟拉黑：处于捕获模式时先入缓冲，由调用方在列表核对后决定落盘/丢弃
         if (deferBlackList(() -> doMarkTaskBlackList(ModelFieldsType, listTitle, TaskListName, taskTitle, false))) {

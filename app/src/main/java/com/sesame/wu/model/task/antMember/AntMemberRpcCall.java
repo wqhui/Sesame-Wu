@@ -63,6 +63,56 @@ public class AntMemberRpcCall {
         return ApplicationHook.requestString("alipay.antmember.biz.rpc.membertask.h5.queryAllStatusTaskList", args);
     }
 
+    /** 官方新版会员任务：无参签到页任务列表（旧版签名已带分页参数，保留旧重载） */
+    public static String signPageTaskList() {
+        return ApplicationHook.requestString("alipay.antmember.biz.rpc.membertask.h5.signPageTaskList",
+                "[{\"sourceBusiness\":\"antmember\",\"spaceCode\":\"ant_member_xlight_task\"}]");
+    }
+
+    /** 官方新版赚积分/签到领积分任务列表：一次返回全量任务池（resultData.categoryTaskList）。 */
+    public static String signPageTaskListV2() {
+        String args = "[{\"pageNo\":1,\"pageSize\":8,\"source\":\"index\",\"sourceInfo\":\"index\","
+                + "\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"},"
+                + "\"switchNormal\":true,\"taskTopConfigId\":\"\"}]";
+        return ApplicationHook.requestString("com.alipay.amic.memtask.h5.MemTaskListQueryFacade.signPageTaskList", args);
+    }
+
+    /** 官方新版会员任务列表：响应数据在 resultData.taskProcessVOList / taskHistoryVOList。 */
+    public static String queryAllStatusTaskListV2() {
+        String args = "[{\"source\":\"signInAd\"}]";
+        return ApplicationHook.requestString("com.alipay.amic.memtask.h5.MemTaskListQueryFacade.queryAllStatusTaskList", args);
+    }
+
+    /** 官方新版批量申请任务：一次提交本轮多个任务 configId，减少请求频次。 */
+    public static String batchApplyTask(String pageMark, org.json.JSONArray taskConfigIdList) {
+        JSONObject body = new JSONObject();
+        try {
+            JSONObject sourcePassMap = new JSONObject();
+            sourcePassMap.put("innerSource", "");
+            sourcePassMap.put("source", "myTab");
+            sourcePassMap.put("unid", "");
+            body.put("pageMark", pageMark == null || pageMark.isEmpty() ? "adFeeds" : pageMark);
+            body.put("sourcePassMap", sourcePassMap);
+            body.put("taskConfigIdList", taskConfigIdList == null ? new org.json.JSONArray() : taskConfigIdList);
+        } catch (Throwable ignored) {
+        }
+        return ApplicationHook.requestString("com.alipay.amic.memtask.h5.MemTaskManagerFacade.batchApplyTask", "[" + body + "]");
+    }
+
+    /** 新版广告任务完成（adtask finish） */
+    public static String finishAdTask(String bizId) {
+        return ApplicationHook.requestString("com.alipay.adtask.biz.mobilegw.service.task.finish",
+                "[{\"bizId\":\"" + com.sesame.wu.util.StringUtil.escapeJson(bizId) + "\",\"extendInfo\":{}}]");
+    }
+
+    /** 新版任务执行（浏览类）：bizType 固定 BROWSE */
+    public static String executeTask(String bizParam, String bizSubType) {
+        return ApplicationHook.requestString("alipay.antmember.biz.rpc.membertask.h5.executeTask",
+                "[{\"bizOutNo\":\"" + (System.currentTimeMillis() - 16000L) + "\",\"bizParam\":\""
+                        + com.sesame.wu.util.StringUtil.escapeJson(bizParam) + "\",\"bizSubType\":\""
+                        + com.sesame.wu.util.StringUtil.escapeJson(bizSubType) + "\",\"bizType\":\"BROWSE\"}]");
+    }
+
     /**
      * 会员广告任务(adTask=true)申请。
      *
