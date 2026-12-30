@@ -549,7 +549,17 @@ public class AntOrchard extends ModelTask {
                                 "orchardDraw::" + sceneCode + "/" + taskType
                                         + "#" + base.optInt("rightsTimes", 0),
                                 () -> TaskAttemptPolicy.isDone(probeOrchardDrawTaskStatus(sceneCode, taskType)),
-                                () -> AntOrchardRpcCall.finishDrawTask(sceneCode, taskType))
+                                () -> {
+                                    // 首选 finishDrawTask，失败再走备用接口（与原先两腿互备一致，不因走极速结项丢掉兜底）
+                                    String r1 = AntOrchardRpcCall.finishDrawTask(sceneCode, taskType);
+                                    try {
+                                        if (MessageUtil.checkResultCode(TAG, new JSONObject(r1))) {
+                                            return r1;
+                                        }
+                                    } catch (Throwable ignored) {
+                                    }
+                                    return AntOrchardRpcCall.finishDrawTaskV2(sceneCode, taskType, userId);
+                                })
                                 == GameTask.GameReportOutcome.COMPLETED;
                         if (done) {
                             Log.farm("农场抽抽乐⚗任务完成[" + title + "]");
