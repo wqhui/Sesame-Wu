@@ -24,6 +24,7 @@ import com.sesame.wu.data.modelFieldExt.SelectAndCountModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.model.task.antFarm.AntFarmRpcCall;
 import com.sesame.wu.model.task.antGame.GameCenterPlayRpcCall;
+import com.sesame.wu.model.task.antGame.GameTask;
 import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.model.task.antMember.AntMemberRpcCall;
 import com.sesame.wu.util.Log;
@@ -542,16 +543,18 @@ public class AntOrchard extends ModelTask {
                     continue;
                 }
                 else if ("TODO".equals(taskStatus)) {
-                    // 浏览类任务等待时长
-                    if ("VISIT_FLOAT_BALL".equals(actionType)) {
-                        String prodPlayParam = base.optString("prodPlayParam");
-                        if (prodPlayParam != null && !prodPlayParam.isEmpty()) {
-                            JSONObject playParam = new JSONObject(prodPlayParam);
-                            long seconds = playParam.optLong("timeCount", 0);
-                            if (seconds > 0) {
-                                TimeUtil.sleep(seconds * 1000);
-                            }
+                    // 浮球/时长类任务极速结项（不真等 timeCount 秒）：提交后回读抽抽乐任务列表确认
+                    if ("VISIT_FLOAT_BALL".equals(actionType) || GameTask.isFloatBallDurationTask(base)) {
+                        boolean done = GameTask.finishDurationTaskFast(
+                                "orchardDraw::" + sceneCode + "/" + taskType
+                                        + "#" + base.optInt("rightsTimes", 0),
+                                () -> TaskAttemptPolicy.isDone(probeOrchardDrawTaskStatus(sceneCode, taskType)),
+                                () -> AntOrchardRpcCall.finishDrawTask(sceneCode, taskType))
+                                == GameTask.GameReportOutcome.COMPLETED;
+                        if (done) {
+                            Log.farm("农场抽抽乐⚗任务完成[" + title + "]");
                         }
+                        continue;
                     }
                     randomSleepByConfig(executeInterval.getValue());
                     JSONObject fin = new JSONObject(AntOrchardRpcCall.finishDrawTask(sceneCode, taskType));
@@ -1476,6 +1479,51 @@ public class AntOrchard extends ModelTask {
     /**
      * 农场任务列表处理
      */
+    /** 收肥料厂已产出的肥料锅：canCollect 为 true 表示有达门槛锅；G03「太少」跳过该锅，其它失败本轮停止不重刷。 */
+    private void collectOrchardManurePots(JSONObject listJo) {
+        try {
+            JSONObject mf = listJo.optJSONObject("manureFactory");
+            if (mf == null || !mf.optBoolean("canCollect", false)) {
+                return;
+            }
+            JSONObject manure = mf.optJSONObject("manure");
+            JSONArray pots = manure == null ? null : manure.optJSONArray("manurePotList");
+            if (pots == null || pots.length() == 0) {
+                return;
+            }
+            int potCount = 0;
+            long totalNum = 0L;
+            for (int i = 0; i < pots.length(); i++) {
+                JSONObject pot = pots.optJSONObject(i);
+                if (pot == null || pot.optLong("manurePotNum", 0L) <= 0L) {
+                    continue;
+                }
+                String potNo = pot.optString("manurePotNO", "");
+                if (potNo.isEmpty()) {
+                    continue;
+                }
+                JSONObject res = new JSONObject(AntOrchardRpcCall.collectManurePot(potNo));
+                if (res.optBoolean("success", false) && "100".equals(res.optString("resultCode", ""))) {
+                    potCount++;
+                    totalNum += (long) res.optDouble("collectManurePotNum", 0d);
+                } else if ("G03".equals(res.optString("resultCode", ""))) {
+                    TimeUtil.sleep(500);
+                    continue;
+                } else {
+                    Log.i(TAG, "肥料厂收肥本轮暂停#稍后轮次再试");
+                    break;
+                }
+                TimeUtil.sleep(800);
+            }
+            if (potCount > 0) {
+                Log.farm("肥料厂收肥🧹收取[" + potCount + "个]肥料锅#获得肥料[" + totalNum + "]");
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "collectOrchardManurePots err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
     private void orchardListTask() {
         try {
             String result = AntOrchardRpcCall.orchardListTask();
@@ -1483,6 +1531,7 @@ public class AntOrchard extends ModelTask {
             if (!MessageUtil.checkResultCode(TAG, jo)) {
                 return;
             }
+            collectOrchardManurePots(jo);
 
             boolean inTeam = jo.optBoolean("inTeam", false);
             Log.record(inTeam ? "当前为芭芭农场 team 模式（合种/帮帮种已开启）" : "当前为普通单人农场模式");
@@ -1747,6 +1796,21 @@ public class AntOrchard extends ModelTask {
         return TaskAttemptPolicy.probeByList(TAG, AntOrchardRpcCall::orchardListTask, "taskList",
                 jo -> MessageUtil.checkResultCode(TAG, jo),
                 task -> taskId.equals(task.optString("taskId")) ? task.optString("taskStatus") : null);
+    }
+
+    /** 抽抽乐任务列表探针：重拉 listDrawTasks，按 sceneCode+taskType 匹配当前状态。 */
+    private static TaskAttemptPolicy.ProbeResult probeOrchardDrawTaskStatus(String sceneCode, String taskType) {
+        return TaskAttemptPolicy.probeByList(TAG, AntOrchardRpcCall::listDrawTasks, "taskInfoList",
+                jo -> MessageUtil.checkResultCode(TAG, jo),
+                taskInfo -> {
+                    JSONObject base = taskInfo.optJSONObject("taskBaseInfo");
+                    if (base == null) {
+                        return null;
+                    }
+                    return sceneCode.equals(base.optString("sceneCode"))
+                            && taskType.equals(base.optString("taskType"))
+                            ? base.optString("taskStatus") : null;
+                });
     }
 
     /**
