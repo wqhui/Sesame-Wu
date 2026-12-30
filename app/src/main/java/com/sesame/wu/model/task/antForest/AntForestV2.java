@@ -82,7 +82,7 @@ import com.sesame.wu.model.normal.answerAI.AnswerAI;
 import com.sesame.wu.model.normal.base.BaseModel;
 import com.sesame.wu.model.task.antFarm.AntFarm.TaskStatus;
 import com.sesame.wu.model.task.antFarm.AntFarmRpcCall;
-import com.sesame.wu.model.task.antGame.GameTask;
+import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.rpc.intervallimit.FixedOrRangeIntervalLimit;
 import com.sesame.wu.rpc.intervallimit.RpcIntervalLimit;
 import com.sesame.wu.rpc.intervallimit.IntervalLimit;
@@ -508,7 +508,7 @@ public class AntForestV2 extends ModelTask {
             // 受限状态按「单次执行」算：号可能当天就解封，不能按天拦一整天
             resetForestRestrict();
 
-            //GameTask.Orchard_ncscc.report("农场上车车", 1);
+            //LegacyGameTask.Orchard_ncscc.report("农场上车车", 1);
             if (!TaskCommon.IS_ENERGY_TIME && waterFriendEnergyFirst.getValue()) {
                 waterFriendEnergy();
                 wateringExecutedThisRound = true;
@@ -3886,7 +3886,7 @@ public class AntForestV2 extends ModelTask {
                 // 每发一次就回读一次状态：达成所需次数协议未给出，以真实推进为准、不按固定次数硬发。
                 // 必须同步——异步版会让回读抢在请求之前，读到旧状态。
                 final String[] after = {sljydStatus};
-                int successes = GameTask.Forest_sljyd.reportSync("森林救援队", 1, null, () -> {
+                int successes = LegacyGameTask.Forest_sljyd.reportSync("森林救援队", 1, null, () -> {
                     TimeUtil.sleep(SLJYD_PROBE_INTERVAL_MS);
                     after[0] = queryEnergyRainSljydStatus();
                     return isSljydDone(after[0]);
@@ -4002,7 +4002,7 @@ public class AntForestV2 extends ModelTask {
                 // 2. 判断是否需要刷任务
                 int remainToTask = limitCount - usedCount;
                 if (remainToTask > 0) {
-                    GameTask.Forest_slxcc.report("森林", remainToTask, Log::forest);
+                    LegacyGameTask.Forest_slxcc.report("森林", remainToTask, Log::forest);
                 } else {
                     Log.record("今日森林乐园游戏任务已满额");
                 }

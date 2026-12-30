@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.sesame.wu.model.task.antGame.GameCenterPlayRpcCall;
-import com.sesame.wu.model.task.antGame.GameTask;
+import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.util.Log;
 import com.sesame.wu.util.Status;
 
@@ -89,7 +89,7 @@ public final class GoldenBeansGameCenter {
                         continue;
                     }
                     if ((item.hasPendingReward() || remainingDraws > 0)
-                            && GameTask.matchAppId(item.getAppId()) != null
+                            && LegacyGameTask.matchAppId(item.getAppId()) != null
                             && !attempted.contains(item.key() + ":" + remainingDraws)) {
                         candidate = item;
                         break;
@@ -108,7 +108,7 @@ public final class GoldenBeansGameCenter {
                 }
 
                 attempted.add(candidate.key() + ":" + remainingDraws);
-                GameTask gameTask = GameTask.matchAppId(candidate.getAppId());
+                LegacyGameTask gameTask = LegacyGameTask.matchAppId(candidate.getAppId());
                 if (gameTask == null) {
                     continue;
                 }

@@ -250,6 +250,17 @@ public class Log {
         i(msg);
     }
 
+    /**
+     * 错误 + 堆栈（新代码统一入口）。
+     *
+     * @param tag 标签（通常传 TAG）
+     * @param msg 说明，如 "answerQuestion err:"
+     * @param t   异常
+     */
+    public static void err(String tag, String msg, Throwable t) {
+        error(tag + ", " + msg + "\n" + android.util.Log.getStackTraceString(t));
+    }
+
     public static void printStackTrace(Throwable t) {
         String str = android.util.Log.getStackTraceString(t);
         if (com.sesame.wu.data.AppConfig.INSTANCE.getEnableViewErrorLog()) {

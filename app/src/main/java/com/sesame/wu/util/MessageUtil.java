@@ -539,6 +539,44 @@ public class MessageUtil {
         TASK_WHITE_LIST.put(listTitle, new HashSet<>(whiteList));
     }
 
+    /** listField → {模块名, 列表中文名}：游戏任务自动拉黑时反查目标 */
+    private static final Map<String, String[]> AUTO_BLACKLIST_TARGETS = new HashMap<>();
+
+    static {
+        AUTO_BLACKLIST_TARGETS.put("AntForestVitalityTaskList", new String[]{"AntForestV2", "蚂蚁森林活力值任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntForestHuntTaskList", new String[]{"AntForestV2", "蚂蚁森林抽抽乐任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntFarmDoFarmTaskList", new String[]{"AntFarm", "庄园饲料任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntFarmDrawMachineTaskList", new String[]{"AntFarm", "庄园装扮抽抽乐任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntDodoTaskList", new String[]{"AntDodo", "神奇物种任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntOceanAntiepTaskList", new String[]{"AntOcean", "神奇海洋普通任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntOceanFishBlackList", new String[]{"AntOcean", "神奇海洋去摸鱼任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntOrchardTaskList", new String[]{"AntOrchard", "农场肥料任务"});
+        AUTO_BLACKLIST_TARGETS.put("OrchardChouChouLeTaskList", new String[]{"AntOrchard", "农场抽抽乐任务"});
+        AUTO_BLACKLIST_TARGETS.put("GoldenBeansTaskList", new String[]{"goldenbeans", "金豆夺宝任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntStallTaskList", new String[]{"AntStall", "新村任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntSportsTaskList", new String[]{"AntSports", "运动任务"});
+        AUTO_BLACKLIST_TARGETS.put("AntMemberTaskList", new String[]{"AntMember", "会员任务"});
+        AUTO_BLACKLIST_TARGETS.put("MemberCreditSesameTaskList", new String[]{"AntMember", "会员芝麻信用任务芝麻粒"});
+    }
+
+    /**
+     * 无客户端代报通道、由游戏服务端按真实游玩计数的任务专用自动拉黑入口。
+     * <p>与 M 的机制差异：我们暂未引入 AutoBlackListMap（自动黑名单台账），这里直接按
+     * 「模块 + 列表」映射写入黑名单列表（同一列表条目存在则不再重复写）。
+     */
+    public static boolean autoBlackListGameTask(String listField, String blackKey) {
+        if (listField == null || listField.isEmpty() || blackKey == null || blackKey.isEmpty()) {
+            return false;
+        }
+        String[] target = AUTO_BLACKLIST_TARGETS.get(listField);
+        if (target == null) {
+            Log.i(TAG, "自动拉黑列表未登记:" + listField);
+            return false;
+        }
+        MarkTaskBlackList(target[0], listField, target[1], blackKey);
+        return true;
+    }
+
     public static void MarkTaskBlackList(String ModelFieldsType, String listTitle, String TaskListName, String taskTitle) {
         // 延迟拉黑：处于捕获模式时先入缓冲，由调用方在列表核对后决定落盘/丢弃
         if (deferBlackList(() -> doMarkTaskBlackList(ModelFieldsType, listTitle, TaskListName, taskTitle, false))) {

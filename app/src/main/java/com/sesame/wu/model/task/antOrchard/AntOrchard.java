@@ -24,7 +24,7 @@ import com.sesame.wu.data.modelFieldExt.SelectAndCountModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.model.task.antFarm.AntFarmRpcCall;
 import com.sesame.wu.model.task.antGame.GameCenterPlayRpcCall;
-import com.sesame.wu.model.task.antGame.GameTask;
+import com.sesame.wu.model.task.antGame.LegacyGameTask;
 import com.sesame.wu.model.task.antMember.AntMemberRpcCall;
 import com.sesame.wu.util.Log;
 import com.sesame.wu.util.MessageUtil;
@@ -637,7 +637,7 @@ public class AntOrchard extends ModelTask {
                         int remain = limit - smashed;
                         if (remain > 0) {
                             // 进度日志走庄园系通道：农场与庄园共用「庄园记录」（见 Log.farm 注释）
-                            GameTask.Orchard_ncscc.report("农场", remain, Log::farm);
+                            LegacyGameTask.Orchard_ncscc.report("农场", remain, Log::farm);
                         }
                     }
                 }

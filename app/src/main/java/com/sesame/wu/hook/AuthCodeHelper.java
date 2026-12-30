@@ -2,6 +2,7 @@ package com.sesame.wu.hook;
 
 import com.sesame.wu.util.XHelpers;
 import com.sesame.wu.util.Log;
+import com.sesame.wu.util.idMap.UserIdMap;
 import java.util.HashMap;
 import java.util.Collections;
 
@@ -12,6 +13,10 @@ import java.util.Collections;
 public class AuthCodeHelper {
     private static final String TAG = "Oauth2AuthCodeHelper";
     private static ClassLoader classLoader;
+
+    /** 取码失败计数：只在前几次记录，避免日志被刷爆 */
+    private static final java.util.concurrent.atomic.AtomicInteger FAIL_COUNT =
+            new java.util.concurrent.atomic.AtomicInteger();
     
     /**
      * 初始化 Oauth2AuthCodeHelper
@@ -19,17 +24,42 @@ public class AuthCodeHelper {
      */
     public static void init(ClassLoader loader) {
         classLoader = loader;
-        Log.record("Oauth2AuthCodeHelper 初始化完成");
     }
     
-    /**
-     * 主动调用获取授权码
-     * 通过反射调用 Oauth2AuthCodeService.getAuthSkipResult 方法获取授权码
-     *
-     * @param appId 应用ID
-     * @return code，失败返回null
-     */
+    /** 同一 appId 取码请求最小间隔：失败或缓存缺失时最多每分钟登记一次，避免高频取码又不长时间拖住其它游戏 */
+    private static final long REQUEST_COOLDOWN_MS = 60 * 1000L;
+    private static final java.util.Map<String, Long> LAST_REQUEST =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 优先读当前账号对应的容器取码结果，本进程能取则取并共享，取不到则登记请求（授权码按 uid+appId 隔离） */
     public static String getAuthCode(String appId) {
+        String uid = UserIdMap.getCurrentUid();
+        if (uid == null || uid.isEmpty()) {
+            // 没有账号上下文时不读写跨进程缓存，避免把上一个账号的授权码带到下一个账号
+            return fetchDirect(appId);
+        }
+        String cached = AuthCodeBridge.get(uid, appId);
+        if (cached != null) {
+            return cached;
+        }
+        // 本进程能直接取则直接取；取不到才登记给容器进程取回
+        String direct = fetchDirect(appId);
+        if (direct != null) {
+            AuthCodeBridge.put(uid, appId, direct);
+            return direct;
+        }
+        long now = System.currentTimeMillis();
+        String reqKey = uid + "|" + appId;
+        Long last = LAST_REQUEST.get(reqKey);
+        if (last == null || now - last > REQUEST_COOLDOWN_MS) {
+            LAST_REQUEST.put(reqKey, now);
+            AuthCodeBridge.request(uid, appId);
+        }
+        return null;
+    }
+
+    /** 本进程直接反射取码：仅 ariver 容器进程环境可成功，失败返回 null */
+    public static String fetchDirect(String appId) {
         try {
             if (classLoader == null) {
                 Log.error("Oauth2AuthCodeHelper 未初始化，请先调用 init 方法");
@@ -72,8 +102,6 @@ public class AuthCodeHelper {
             appExtInfo.put("channel", "tinyapp");
             appExtInfo.put("clientAppId", appId);
             XHelpers.callMethod(authSkipRequestModel, "setAppExtInfo", appExtInfo);
-
-            //Log.other("getAuthCode 请求体 -> " + authSkipRequestModel.toString());
             // 4. 调用 getAuthSkipResult 方法获取授权结果
             Object authSkipResult = XHelpers.callMethod(
                     oauth2AuthCodeServiceImpl,
@@ -85,19 +113,19 @@ public class AuthCodeHelper {
             
             // 5. 解析返回结果中的授权码
             if (authSkipResult != null) {
-                //Log.other("getAuthCode 响应 -> " + authSkipResult.toString());
                 Object authExecuteResult = XHelpers.callMethod(authSkipResult, "getAuthExecuteResult");
                 if (authExecuteResult != null) {
-                //    Log.other("getAuthCode authExecuteResult -> " + authExecuteResult.toString());
                     Object authCodeObj = XHelpers.callMethod(authExecuteResult, "getAuthCode");
-                //    Log.other("getAuthCode authCode -> " + (authCodeObj != null ? authCodeObj : "null"));
                     return authCodeObj instanceof String ? (String) authCodeObj : null;
                 }
             }
             
             return null;
         } catch (Throwable e) {
-            //Log.printStackTrace(TAG+"主动调用获取授权码失败: " + e.getMessage(), e);
+            // 持续失败的 appId 只记前 3 次异常，避免刷爆日志
+            if (FAIL_COUNT.incrementAndGet() <= 3) {
+                Log.printStackTrace(TAG + " 获取授权码失败", e);
+            }
             return null;
         }
     }

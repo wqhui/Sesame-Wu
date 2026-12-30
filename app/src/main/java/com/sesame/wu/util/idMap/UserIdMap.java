@@ -23,6 +23,11 @@ public class UserIdMap {
     
     @Getter
     private static String currentUid = null;
+
+    /** 当前账号 UID（与 getCurrentUid 同义）：新代码统一入口 */
+    public static String getCurrentUserId() {
+        return currentUid;
+    }
     
     public static Map<String, UserEntity> getUserMap() {
         return readOnlyUserMap;

@@ -111,6 +111,22 @@ public class ApplicationHook {
     @Getter
     private static AlipayVersion alipayVersion = new AlipayVersion("");
 
+    /** 宿主全局 Context（未就绪时为 null），供拉起游戏等需要 Context 的场景使用 */
+    public static android.content.Context getContext() {
+        return context;
+    }
+
+    /** 宿主 ClassLoader：反射宿主内部类时用 */
+    public static ClassLoader getClassLoader() {
+        return classLoader;
+    }
+
+    /** 当前宿主版本号字符串；未注入时返回空串（厂商上报拼 User-Agent 用） */
+    public static String getAlipayVersionString() {
+        AlipayVersion ver = alipayVersion;
+        return ver == null ? "" : ver.getVersionString();
+    }
+
     @Getter
     private static volatile boolean hooked = false;
 
@@ -163,6 +179,49 @@ public class ApplicationHook {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         // 先提取进程名并赋值给全局变量
         processName = lpparam.processName; // 新增：将 Xposed 提供的进程名赋值给全局变量
+        // 子进程（:lite* 等小游戏容器）：授权码只能在容器进程里取，这里起一个 worker 替主进程取码
+        if (ClassUtil.PACKAGE_NAME.equals(lpparam.packageName)
+                && !ClassUtil.PACKAGE_NAME.equals(lpparam.processName)) {
+            // 只有 :lite* 是 ariver 游戏容器，才有 Oauth2AuthCodeServiceImpl 的服务环境；
+            // 其他子进程（:push/:tools/:gpu_process 等）调用会直接 NPE，不要起 worker
+            if (lpparam.processName == null || !lpparam.processName.contains(":lite")) {
+                return;
+            }
+            try {
+                classLoader = lpparam.classLoader;
+                AuthCodeHelper.init(lpparam.classLoader);
+                new Thread(() -> {
+                    while (!Thread.currentThread().isInterrupted()) {
+                        try {
+                            Thread.sleep(1_500);
+                            for (String reqKey : AuthCodeBridge.pending()) {
+                                try {
+                                    String appId = AuthCodeBridge.appIdOfKey(reqKey);
+                                    if (appId.isEmpty()) {
+                                        continue;
+                                    }
+                                    String code = AuthCodeHelper.fetchDirect(appId);
+                                    if (code != null) {
+                                        AuthCodeBridge.putKey(reqKey, code);
+                                        Log.record("授权码桥✅[" + lpparam.processName + "][" + appId + "]");
+                                    }
+                                } finally {
+                                    // 每个请求只取一次：无论成败都消费掉，避免失败或缓存过期后每 1.5 秒重复取授权码
+                                    AuthCodeBridge.consume(reqKey);
+                                }
+                            }
+                        } catch (InterruptedException e) {
+                            return;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }, "authcode-worker").start();
+                Log.record("授权码桥🧩容器进程[" + lpparam.processName + "]已就绪");
+            } catch (Throwable t) {
+                Log.record("授权码桥⚠️容器进程挂载失败[" + lpparam.processName + "]:" + t);
+            }
+            return;
+        }
         if (ClassUtil.PACKAGE_NAME.equals(lpparam.packageName) && ClassUtil.PACKAGE_NAME.equals(lpparam.processName)) {
             if (hooked) {
                 return;
