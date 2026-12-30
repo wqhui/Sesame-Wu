@@ -64,6 +64,11 @@ public class AnswerAI extends Model {
         }
     }
 
+    /** AI 答题是否已启用；未启用时调用方不应依赖 AI 返回结果。 */
+    public static boolean isAvailable() {
+        return Boolean.TRUE.equals(enable) && answerAIInterface != null;
+    }
+
     /**
      * 获取AI回答结果
      *
