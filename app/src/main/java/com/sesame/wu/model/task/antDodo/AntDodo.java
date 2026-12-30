@@ -77,6 +77,10 @@ public class AntDodo extends ModelTask {
     private ChoiceModelField giftToFriendMedalGenerationStatusType;
     private ChoiceModelField giftToFriendFantasticLevelType;
     private SelectModelField giftToFriendList;
+    /** 自动刮卡（V2 刮刮卡，仅灰度账号支持） */
+    private BooleanModelField scratchCard;
+    /** 领取物种开奖能量 */
+    private BooleanModelField comboRevealEnergy;
 
     @Override
     public ModelFields getFields() {
@@ -103,6 +107,8 @@ public class AntDodo extends ModelTask {
         modelFields.addField(giftToFriendMedalGenerationStatusType = new ChoiceModelField("giftToFriendMedalGenerationStatusType", "赠送卡片 | 勋章合成状态", MedalGenerationStatusType.ALL, MedalGenerationStatusType.nickNames));
         modelFields.addField(giftToFriendFantasticLevelType = new ChoiceModelField("giftToFriendFantasticLevelType", "赠送卡片 | 最低等级", FantasticLevelType.COMMON, FantasticLevelType.nickNames));
         modelFields.addField(giftToFriendList = new SelectModelField("giftToFriendList", "赠送卡片 | 好友列表", new LinkedHashSet<>(), AlipayUser::getList, "会赠送所有满足条件的卡片给已选择的好友"));
+        modelFields.addField(scratchCard = new BooleanModelField("scratchCard", "自动刮卡 | 开启", false));
+        modelFields.addField(comboRevealEnergy = new BooleanModelField("comboRevealEnergy", "开奖能量 | 开启", false));
         return modelFields;
     }
 
@@ -145,6 +151,12 @@ public class AntDodo extends ModelTask {
             }
             if (giftToFriend.getValue()) {
                 giftToFriend();
+            }
+            if (scratchCard.getValue()) {
+                scratchAnimalCard();
+            }
+            if (comboRevealEnergy.getValue()) {
+                claimComboRevealEnergy();
             }
         } catch (Throwable t) {
             Log.i(TAG, "AntoDodo.start.run err:");
@@ -749,6 +761,138 @@ public class AntDodo extends ModelTask {
         String name = animal.optString("name", "未知动物");
         String fantasticLevel = animal.optString("fantasticLevel", "Unknown");
         return "#[" + ecosystem + "]" + name + "[" + FantasticLevel.valueOf(fantasticLevel).nickName() + "]";
+    }
+
+    /**
+     * 领取物种开奖能量：首页 combination.revealStatus 为 CLAIMABLE 时调用 provideEnergy。
+     * <p>能量入口在「物种」，到账记录显示在森林。
+     */
+    private void claimComboRevealEnergy() {
+        if (Status.hasFlagToday("dodo::comboRevealEnergy")) {
+            return;
+        }
+        try {
+            JSONObject jo = new JSONObject(AntDodoRpcCall.homePage());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            JSONObject combination = data == null ? null : data.optJSONObject("combination");
+            if (combination == null || !"CLAIMABLE".equals(combination.optString("revealStatus"))) {
+                return;
+            }
+            String userId = UserIdMap.getCurrentUid();
+            if (userId == null || userId.isEmpty()) {
+                return;
+            }
+            jo = new JSONObject(AntDodoRpcCall.provideEnergy(userId));
+            if (MessageUtil.checkResultCode(TAG, jo)) {
+                JSONObject result = jo.optJSONObject("data");
+                int energyValue = result == null ? 0 : result.optInt("energyValue", 0);
+                if (energyValue > 0) {
+                    Log.forest("神奇物种🦕开奖能量获得" + energyValue + "g能量");
+                }
+                Status.flagToday("dodo::comboRevealEnergy");
+            } else if (isAlreadyClaimed(jo)) {
+                Status.flagToday("dodo::comboRevealEnergy");
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "claimComboRevealEnergy err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /** 服务端「此前已领取」类应答（幂等）：视为已完成，不打错误日志 */
+    private static boolean isAlreadyClaimed(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        for (String field : new String[]{"memo", "resultDesc", "desc", "msg"}) {
+            String text = jo.optString(field, "");
+            if (text.isEmpty()) {
+                continue;
+            }
+            if (text.contains("已领取") || text.contains("已完结")
+                    || text.contains("无法重复领取") || text.contains("重复领取")
+                    || text.contains("已经领取") || text.contains("已领完")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 自动刮卡：扫首页 curCollection 里待刮的新卡（scratchable=true 且 scratched=false）逐张刮开。
+     * <p>showSpeciesV2=false 表示账号未推送刮卡功能，直接跳过兼容旧版。
+     */
+    private void scratchAnimalCard() {
+        try {
+            JSONObject jo = new JSONObject(AntDodoRpcCall.homePage());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            // showSpeciesV2=false 表示账号未推送刮卡功能，直接跳过兼容旧版
+            if (data == null || !data.optBoolean("showSpeciesV2", false)) {
+                Log.i(TAG, "scratchAnimalCard skip: showSpeciesV2=false, feature not pushed");
+                return;
+            }
+            JSONArray curCollection = data.optJSONArray("curCollection");
+            if (curCollection == null) {
+                return;
+            }
+            for (int i = 0; i < curCollection.length(); i++) {
+                JSONObject collection = curCollection.optJSONObject(i);
+                if (collection == null) {
+                    continue;
+                }
+                scratchNewCard(collection);
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "scratchAnimalCard err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 刮开单次获卡响应中待刮的新卡（每日抽卡 collect / 道具 consumeProp / 帮抽交换 exchange 返回体同构）：
+     * 节点内含 animal 与 collectDetail.cardList[]，仅刮 scratchable=true 且 scratched=false 的卡。
+     * 旧版账号响应无 scratchable 字段，optBoolean 默认 false，不会发起任何刮卡调用。
+     */
+    private void scratchNewCard(JSONObject cardData) {
+        try {
+            if (cardData == null) {
+                return;
+            }
+            JSONObject animal = cardData.optJSONObject("animal");
+            JSONObject collectDetail = cardData.optJSONObject("collectDetail");
+            JSONArray cardList = collectDetail == null ? null : collectDetail.optJSONArray("cardList");
+            if (animal == null || cardList == null) {
+                return;
+            }
+            String animalId = animal.optString("animalId");
+            String bookId = animal.optString("bookId");
+            for (int i = 0; i < cardList.length(); i++) {
+                JSONObject card = cardList.optJSONObject(i);
+                if (card == null || !card.optBoolean("scratchable", false) || card.optBoolean("scratched", false)) {
+                    continue;
+                }
+                String cardInstanceId = card.optString("cardInstanceId");
+                if (cardInstanceId.isEmpty()) {
+                    continue;
+                }
+                JSONObject res = new JSONObject(AntDodoRpcCall.scratchCard(animalId, bookId, cardInstanceId));
+                if (MessageUtil.checkResultCode(TAG, res)) {
+                    JSONObject resData = res.optJSONObject("data");
+                    int energyGram = resData == null ? 0 : resData.optInt("energyGram");
+                    Log.forest("神奇物种🦕刮刮卡" + getAnimalInfo(animal) + "获得" + energyGram + "g能量");
+                    TimeUtil.sleep(500L);
+                }
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "scratchNewCard err:");
+            Log.printStackTrace(TAG, t);
+        }
     }
 
     private void checkAnimalAndGiftToFriend(JSONObject animal, JSONObject collectDetail) {

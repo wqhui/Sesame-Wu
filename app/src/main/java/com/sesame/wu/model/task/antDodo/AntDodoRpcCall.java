@@ -17,6 +17,19 @@ public class AntDodoRpcCall {
                 "[{}]");
     }
 
+    /** 领取物种开奖能量（首页 combination.revealStatus=CLAIMABLE 时调用） */
+    public static String provideEnergy(String userId) {
+        return ApplicationHook.requestString("alipay.antdodo.rpc.provideEnergy",
+                "[{\"source\":\"ANTDODO_COMBO_REVEAL_ENERGY\",\"userId\":\"" + userId + "\"}]");
+    }
+
+    /** V2 刮刮卡：刮开待刮卡获得森林能量，仅灰度推送账号支持（showSpeciesV2=true） */
+    public static String scratchCard(String animalId, String bookId, String cardInstanceId) {
+        return ApplicationHook.requestString("alipay.antdodo.rpc.h5.scratchCard",
+                "[{\"animalId\":\"" + animalId + "\",\"bookId\":\"" + bookId
+                        + "\",\"cardInstanceId\":\"" + cardInstanceId + "\"}]");
+    }
+
     public static String taskEntrance() {
         return ApplicationHook.requestString("alipay.antdodo.rpc.h5.taskEntrance",
                 "[{\"statusList\":[\"TODO\",\"FINISHED\"]}]");
