@@ -3,7 +3,10 @@ package com.sesame.wu.model.task.goldenbeans;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +55,8 @@ public final class GoldenBeansTasks {
 
     /** 备用接口同轮待核对（见 TaskAlternative.verify） */
     private final Map<String, String> pendingVerifyTasks = new LinkedHashMap<>();
+    /** 本轮已领过奖的 taskId：收尾补领多轮刷新时不重复领同一项 */
+    private final Set<String> claimedTaskIds = new HashSet<>();
 
     /** 同轮核对配置（见 TaskAlternative.verify） */
     private static final TaskAlternative.VerifyConfig VERIFY_CFG = new TaskAlternative.VerifyConfig(
@@ -311,6 +316,8 @@ public final class GoldenBeansTasks {
      */
     private boolean runTaskList(GoldenBeansEntry entry, int interval) {
         boolean unresolved = false;
+        claimedTaskIds.clear();
+        Set<String> handledIds = new LinkedHashSet<>();
         try {
             JSONObject syncJo = GoldenBeansSupport.parse(goldenbeansRpcCall.pullOf(
                     entry.bizType, entry.source, "FARM_TASK", "TASK_LIST"));
@@ -319,7 +326,8 @@ public final class GoldenBeansTasks {
                         + GoldenBeansSupport.describe(syncJo) + "]");
                 return false;
             }
-            JSONArray taskList = syncJo.optJSONArray("taskList");
+            JSONArray freshList = fetchFreshTaskList(entry);
+            JSONArray taskList = freshList != null ? freshList : syncJo.optJSONArray("taskList");
             if (taskList == null) {
                 Log.goldenBeans("金豆[" + entry.alias + "]任务⚠️未返回任务列表");
                 return true;
@@ -380,6 +388,7 @@ public final class GoldenBeansTasks {
                 }
 
                 if (STATUS_RECEIVED.equals(taskStatus) || STATUS_DONE.equals(taskStatus)) {
+                    handledIds.add(taskId);
                     handled++;
                     continue;
                 }
@@ -387,6 +396,7 @@ public final class GoldenBeansTasks {
                 if (STATUS_FINISHED.equals(taskStatus) || STATUS_TO_RECEIVE.equals(taskStatus)) {
                     sleepWithJitter(interval);
                     if (claimAward(entry, taskId, taskName)) {
+                        handledIds.add(taskId);
                         handled++;
                         changed = true;
                     } else {
@@ -424,6 +434,7 @@ public final class GoldenBeansTasks {
                         sleepWithJitter(interval);
                     }
                     if (anyDone) {
+                        handledIds.add(taskId);
                         handled++;
                         changed = true;
                     } else {
@@ -446,6 +457,18 @@ public final class GoldenBeansTasks {
             if (verifyPendingTasks(entry)) {
                 changed = true;
             }
+
+            // 收尾补领：厂商 S2S 与列表同步有延迟，用主页接口刷新状态后把待领奖励当轮领掉
+            List<String> settled = settleAwards(entry, interval);
+            for (String id : settled) {
+                if (handledIds.add(id)) {
+                    handled++;
+                }
+            }
+            if (!settled.isEmpty()) {
+                changed = true;
+            }
+
             Log.record("金豆[" + entry.alias + "]任务🗂️共[" + total + "]个#完成[" + handled + "]个");
             if (changed) {
                 sleepWithJitter(interval);
@@ -572,6 +595,7 @@ public final class GoldenBeansTasks {
             JSONObject jo = GoldenBeansSupport.parse(goldenbeansRpcCall.claimAwardOf(
                     entry.bizType, entry.source, entry.taskSceneCode, taskId));
             if (GoldenBeansSupport.ok(jo)) {
+                claimedTaskIds.add(taskId);
                 Log.goldenBeans("金豆[" + entry.alias + "]任务🎖️领取[" + taskName + "]"
                         + GoldenBeansSupport.awardText(jo));
                 return true;
@@ -581,6 +605,7 @@ public final class GoldenBeansTasks {
                     k -> probeGoldenBeansStatus(entry, taskId), taskId, taskName,
                     () -> MessageUtil.checkResultCodeAndMarkTaskBlackList("GoldenBeansTaskList", taskId, jo),
                     msg -> Log.goldenBeans(msg))) {
+                claimedTaskIds.add(taskId);
                 return true;
             }
             Log.goldenBeans("金豆[" + entry.alias + "]任务⚠️领取[" + taskName + "]失败["
@@ -592,15 +617,65 @@ public final class GoldenBeansTasks {
         return false;
     }
 
-    /** 列表状态探针：重拉本入口任务列表，按 taskId 匹配；仅待办视为未完成（消失即已完成）。 */
-    private TaskAttemptPolicy.ProbeResult probeGoldenBeansStatus(GoldenBeansEntry entry, String taskId) {
+    /** 同步并刷新任务列表：sync 可能返回延迟未落账的旧状态，主页接口触发同步并返回与页面一致的列表 */
+    private JSONArray fetchFreshTaskList(GoldenBeansEntry entry) {
         try {
             JSONObject syncJo = GoldenBeansSupport.parse(goldenbeansRpcCall.pullOf(
                     entry.bizType, entry.source, "FARM_TASK", "TASK_LIST"));
-            if (!GoldenBeansSupport.ok(syncJo)) {
-                return TaskAttemptPolicy.ProbeResult.UNKNOWN;
+            JSONObject homeJo = GoldenBeansSupport.parse(goldenbeansRpcCall.homeOf(entry.bizType, entry.source));
+            if (GoldenBeansSupport.ok(homeJo) && homeJo.optJSONArray("taskList") != null) {
+                return homeJo.optJSONArray("taskList");
             }
-            JSONArray taskList = syncJo.optJSONArray("taskList");
+            return GoldenBeansSupport.ok(syncJo) ? syncJo.optJSONArray("taskList") : null;
+        } catch (Throwable th) {
+            Log.i(GoldenBeansSupport.TAG, "fetchFreshTaskList err:");
+            Log.printStackTrace(GoldenBeansSupport.TAG, th);
+            return null;
+        }
+    }
+
+    /** 收尾补领：把列表里已达成的任务（含黑名单中已完成项）当轮领掉，不再留给下一轮或手动点 */
+    private List<String> settleAwards(GoldenBeansEntry entry, int interval) {
+        List<String> result = new ArrayList<>();
+        for (int round = 0; round < 3; round++) {
+            JSONArray list = fetchFreshTaskList(entry);
+            if (list == null) {
+                break;
+            }
+            int roundClaimed = 0;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject task = list.optJSONObject(i);
+                if (task == null || !entry.taskSceneCode.equals(task.optString("sceneCode", "").trim())) {
+                    continue;
+                }
+                String status = task.optString("taskStatus", "").trim().toUpperCase();
+                if (!STATUS_FINISHED.equals(status) && !STATUS_TO_RECEIVE.equals(status)) {
+                    continue;
+                }
+                String taskId = task.optString("taskId", "").trim();
+                if (taskId.isEmpty() || claimedTaskIds.contains(taskId)) {
+                    continue;
+                }
+                GoldenBeansSupport.pause(interval);
+                if (claimAward(entry, taskId, displayName(task))) {
+                    roundClaimed++;
+                    result.add(taskId);
+                }
+            }
+            if (roundClaimed == 0 && round >= 1) {
+                break;
+            }
+            if (round < 2) {
+                GoldenBeansSupport.pause(Math.max(interval, 3000));
+            }
+        }
+        return result;
+    }
+
+    /** 列表状态探针：按刷新后的任务列表匹配；仅待办视为未完成（消失即已完成）。 */
+    private TaskAttemptPolicy.ProbeResult probeGoldenBeansStatus(GoldenBeansEntry entry, String taskId) {
+        try {
+            JSONArray taskList = fetchFreshTaskList(entry);
             if (taskList == null) {
                 return TaskAttemptPolicy.ProbeResult.UNKNOWN;
             }
