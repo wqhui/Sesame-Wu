@@ -778,11 +778,14 @@ public class AntForestV2 extends ModelTask {
                     }
                 }
 
-                if (!TaskCommon.IS_ENERGY_TIME && medicalHealth.getValue()) {
+                if (!TaskCommon.IS_ENERGY_TIME && medicalHealth.getValue()
+                        && !Status.hasFlagToday("Forest::medicalHealth")) {
                     // 医疗健康 绿色医疗 16g*6能量
                     queryForestEnergy("FEEDS");
                     // 医疗健康 电子小票 4g*10能量
                     queryForestEnergy("BILL");
+                    // 当日只跑一轮，避免每轮重复查询/产收
+                    Status.flagToday("Forest::medicalHealth");
                 }
 
                 // 无纸阅读：绿色行为，读免费电子书攒阅读时长换森林能量
@@ -3438,6 +3441,9 @@ public class AntForestV2 extends ModelTask {
     /** 救援队上报当日标记：只挡重复上报，不挡把已下发的额度开掉 */
     private static final String FLAG_ENERGY_RAIN_REPORTED = "EnergyRain::Reported";
 
+    /** 当日已上报但尚在等待游戏局额度下发：未置位说明已完结/无需等待，后续轮次不再空等 */
+    private static final String FLAG_SLJYD_WAIT_QUOTA = "forest::sljydWaitQuota";
+
     private static boolean isEnergyRainVitalityTask(String taskType, String taskTitle) {
         String type = taskType == null ? "" : taskType.toLowerCase();
         return type.contains("energyrain")
@@ -3726,8 +3732,14 @@ public class AntForestV2 extends ModelTask {
             }
             // 每日标记只挡重复上报，不挡「把已下发的额度开掉」
             if (!Status.hasFlagToday(FLAG_ENERGY_RAIN_REPORTED)) {
-                checkAndDoEndGameTask();
+                if (!checkAndDoEndGameTask()) {
+                    // 救援队已完结或无需上报：今日不会再有新的游戏局额度，不再空等也不误报未下发
+                    return;
+                }
                 TimeUtil.sleep(4000);
+            } else if (!Status.hasFlagToday(FLAG_SLJYD_WAIT_QUOTA)) {
+                // 已完结且不是在等上报后的异步下发：直接收工，避免每轮空等并误报未下发
+                return;
             }
             // 额度异步下发，轮询等它出现；没等到也不打标记，下一轮再来
             for (int round = 0; round < ENERGY_RAIN_GRANT_ROUNDS; round++) {
@@ -3748,26 +3760,35 @@ public class AntForestV2 extends ModelTask {
         }
     }
 
-    public static void checkAndDoEndGameTask() {
+    /**
+     * 检查并上报森林救援队（GAME_DONE_SLJYD）。
+     *
+     * @return true 表示刚上报或状态未知，游戏局额度可能异步下发，调用方应继续等待；
+     *         false 表示已完结/无需上报（今日额度已领或不会再有），调用方不应再空等
+     */
+    public static boolean checkAndDoEndGameTask() {
         try {
             // 1. 查询游戏任务列表
             String response = AntForestRpcCall.queryEnergyRainEndGameList();
             JSONObject jo = new JSONObject(response);
             if (!MessageUtil.checkResultCode(TAG, jo)) {
-                return;
+                return false;
             }
-            if (!jo.has("energyRainEndGameGroupTask")) {
-                Status.flagToday("EnergyRain::PlayGame");
-                return;
+            boolean needInit = jo.optBoolean("needInitTask", false);
+            if (!jo.has("energyRainEndGameGroupTask") && !needInit) {
+                // 无任务组且未要求接入 = 已做完或今天没下发，置位以免每轮重复查
+                Status.flagToday(FLAG_ENERGY_RAIN_REPORTED);
+                Log.record("森林救援队🐱无未完结任务组#今日跳过");
+                return false;
             }
 
             // 2. 初始化新任务（需要接入森林救援队）
-            if (jo.optBoolean("needInitTask", false)) {
+            if (needInit) {
                 Log.record("检测到新任务，准备接入[森林救援队]...");
                 String initResStr = AntForestRpcCall.initTask("GAME_DONE_SLJYD");
                 JSONObject initRes = new JSONObject(initResStr);
                 if (!MessageUtil.checkResultCode(TAG, initRes)) {
-                    return;
+                    return false;
                 }
             }
 
@@ -3789,21 +3810,25 @@ public class AntForestV2 extends ModelTask {
             }
 
             // 需要初始化、或任务处于待办/未触发时上报；已完结/无任务则仅标记今日已处理
-            boolean needInit = jo.optBoolean("needInitTask", false);
             boolean shouldReport = needInit
                     || "TODO".equals(sljydStatus)
                     || "NOT_TRIGGER".equals(sljydStatus);
 
             if (shouldReport) {
                 GameTask.Forest_sljyd.report("森林", 1, Log::forest);
-                Status.flagToday("EnergyRain::PlayGame");
-                return;
+                // 上报发出即置位：状态推进是异步的，没确认也不能每轮重发外网请求
+                Status.flagToday(FLAG_ENERGY_RAIN_REPORTED);
+                // 刚上报：游戏局额度可能异步下发，后续轮次仍需保留等待窗口
+                Status.flagToday(FLAG_SLJYD_WAIT_QUOTA);
+                return true;
             }
             Log.record("森林救援队🐱无需上报(状态:" + sljydStatus + ")，今日跳过");
-            Status.flagToday("EnergyRain::PlayGame");
+            Status.flagToday(FLAG_ENERGY_RAIN_REPORTED);
+            return false;
 
         } catch (Throwable th) {
             Log.printStackTrace("执行能量雨后续任务出错:", th);
+            return false;
         }
     }
 
