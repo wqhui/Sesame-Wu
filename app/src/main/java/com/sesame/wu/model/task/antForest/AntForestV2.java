@@ -4321,7 +4321,8 @@ public class AntForestV2 extends ModelTask {
                     long endTime = userPropVO.optLong("endTime");
                     long duringTime = endTime - now;
                     if (duringTime < 0) {
-                        return -1;
+                        // 用过的道具已过期（接口里仍留着这条记录）：保护罩应重新启用一张
+                        return "shield".equals(propGroupType) ? 0 : -1;
                     }
                     switch (propGroupType) {
                         case "doubleClick":
@@ -6053,6 +6054,13 @@ public class AntForestV2 extends ModelTask {
     /** 单轮最多连读章节数：只防服务端一直不回满额时把森林线程拖住 */
     private static final int FOREST_READ_MAX_CHAPTERS = 60;
 
+    /** 单章耗时上限：正常一章 1~3 秒，超过说明服务端在拖，继续读只是把模块时间耗在慢请求上 */
+    private static final long FOREST_READ_CHAPTER_BUDGET_MS = 15 * 1000L;
+    /** 连续多少次慢事件才判定本轮过慢：单次抖动不中断，避免误伤正常轮次 */
+    private static final int FOREST_READ_SLOW_EVENT_LIMIT = 5;
+    /** 本轮总预算兜底：零散慢请求累积也不至于把一次调度拖成十几分钟 */
+    private static final long FOREST_READ_ROUND_BUDGET_MS = 15 * 60 * 1000L;
+
     /** 单轮最多尝试书籍数：一本书读不出能量时换下一本，避免无限换书 */
     private static final int FOREST_READ_MAX_BOOKS = 3;
 
@@ -6081,6 +6089,15 @@ public class AntForestV2 extends ModelTask {
         /** 单轮已读章节数（用于封顶，防长时间占用线程） */
         private int chapterRounds = 0;
 
+        /** 本轮开始的时刻：用于总预算兜底 */
+        long roundStartMs;
+
+        /** 连续慢事件计数（跨书累计，连续多次慢就判定本轮无望，主动让出等下一轮） */
+        int consecutiveSlow;
+
+        /** 本轮因响应过慢主动让出：收尾时据此改写文案，也不打今日完成标记 */
+        boolean slowYielded;
+
         /** 本轮已尝试过的书：读不出能量时换下一本 */
         private final Set<String> triedBooks = new HashSet<>();
 
@@ -6102,6 +6119,9 @@ public class AntForestV2 extends ModelTask {
         synchronized (state) {
             state.totalEnergy = 0;
             state.chapterRounds = 0;
+            state.roundStartMs = System.currentTimeMillis();
+            state.consecutiveSlow = 0;
+            state.slowYielded = false;
             try {
                 if (Status.hasFlagToday(FLAG_FOREST_READ_DONE)) {
                     Log.i(TAG, "无纸阅读今日已完成，跳过");
@@ -6134,7 +6154,9 @@ public class AntForestV2 extends ModelTask {
                     }
                     if (Boolean.FALSE.equals(energyFull)) {
                         // 区分"真拿不到能量"和"本轮章节封顶"，日志便于排查
-                        if (state.chapterRounds >= FOREST_READ_MAX_CHAPTERS) {
+                        if (state.slowYielded) {
+                            forestReadSummary(state, "服务端响应偏慢，本轮先收工");
+                        } else if (state.chapterRounds >= FOREST_READ_MAX_CHAPTERS) {
                             forestReadSummary(state, "本轮已达章节上限，下轮继续");
                         } else {
                             forestReadSummary(state, "当前无法继续获得阅读能量");
@@ -6305,6 +6327,12 @@ public class AntForestV2 extends ModelTask {
         int noGainCount = 0;
         int noDataCount = 0;
         while (chapter != null) {
+            if (System.currentTimeMillis() - state.roundStartMs > FOREST_READ_ROUND_BUDGET_MS) {
+                state.slowYielded = true;
+                Log.record("无纸阅读📖本轮已超过" + (FOREST_READ_ROUND_BUDGET_MS / 60000) + "分钟，先让出");
+                return Boolean.FALSE;
+            }
+            long chapterStart = System.currentTimeMillis();
             if (state.chapterRounds >= FOREST_READ_MAX_CHAPTERS) {
                 Log.record("无纸阅读📖本轮已达章节上限" + FOREST_READ_MAX_CHAPTERS + "，下轮继续");
                 return Boolean.FALSE;
@@ -6398,6 +6426,19 @@ public class AntForestV2 extends ModelTask {
             if (chapter == null) {
                 state.triedBooks.add(bookId);
                 return Boolean.FALSE;
+            }
+            // 单章耗时正常 1~3 秒；服务端高延迟时会涨到十几秒，连续偏慢就主动让出本轮
+            long chapterCost = System.currentTimeMillis() - chapterStart;
+            if (chapterCost > FOREST_READ_CHAPTER_BUDGET_MS) {
+                state.consecutiveSlow++;
+                Log.record("无纸阅读📖[" + bookName + "]单章耗时" + (chapterCost / 1000) + "s，偏慢");
+                if (state.consecutiveSlow >= FOREST_READ_SLOW_EVENT_LIMIT) {
+                    state.slowYielded = true;
+                    Log.record("无纸阅读📖服务端响应过慢（连续" + state.consecutiveSlow + "次），本轮先让出");
+                    return Boolean.FALSE;
+                }
+            } else {
+                state.consecutiveSlow = 0;
             }
             TimeUtil.sleep(RandomUtil.nextInt(300, 800));
         }

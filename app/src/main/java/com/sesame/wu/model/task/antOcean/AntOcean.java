@@ -1068,7 +1068,7 @@ public class AntOcean extends ModelTask {
             }
             String sceneCode = task.getString("sceneCode");
             String taskType = task.getString("taskType");
-            if (taskTitle.equals("每日任务：答题学海洋知识")) {
+            if (isOceanAnswerTask(taskType, taskTitle, bizInfo.optString("taskJumpUrl", ""))) {
                 // 答题操作
                 if (answerQuestion()) {
                     Log.forest("海洋任务🧾完成[" + taskTitle + "]");
@@ -1145,6 +1145,13 @@ public class AntOcean extends ModelTask {
     }
 
     // 海洋答题任务
+    /** 答题任务判定：按 taskType / 标题 / 跳转链接三处任一命中，避免标题被改后漏掉 */
+    private static boolean isOceanAnswerTask(String taskType, String taskTitle, String taskJumpUrl) {
+        return (taskType != null && taskType.contains("ANTOCEAN_DATI_PINTU"))
+                || (taskTitle != null && taskTitle.contains("答题学海洋"))
+                || (taskJumpUrl != null && taskJumpUrl.contains("ANTOCEAN_DATI_PINTU"));
+    }
+
     private static Boolean answerQuestion() {
         try {
             JSONObject jo = new JSONObject(AntOceanRpcCall.getQuestion());
