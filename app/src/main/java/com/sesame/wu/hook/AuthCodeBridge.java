@@ -48,8 +48,8 @@ public final class AuthCodeBridge {
         try {
             android.content.Context ctx = ApplicationHook.getContext();
             File base = ctx != null
-                    ? new File(ctx.getFilesDir(), "sesame-M")
-                    : new File("/data/data/" + ClassUtil.PACKAGE_NAME + "/files/sesame-M");
+                    ? new File(ctx.getFilesDir(), "Sesame-Wu")
+                    : new File("/data/data/" + ClassUtil.PACKAGE_NAME + "/files/Sesame-Wu");
             if (!base.exists()) {
                 base.mkdirs();
             }

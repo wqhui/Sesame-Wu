@@ -79,6 +79,11 @@ public final class GoldenBeansGameCenter {
                     continue;
                 }
 
+                // 宝箱额度已满：不再上报，直接结束（避免把所有游戏逐个跑一遍）
+                if (quotaLimit > 0 && usedQuota >= quotaLimit) {
+                    Log.goldenBeans("金豆乐园🎮宝箱已满[" + usedQuota + "/" + quotaLimit + "]#不再上报");
+                    return true;
+                }
                 // 无抽奖次数：尝试游戏权益上报（权益与抽奖配额独立收敛）
                 int remainingDraws = Math.max(quotaLimit - usedQuota - quotaCanUse, 0);
                 Map<String, GameCenterPlayRpcCall.DeliveryBenefitCandidate> candidates =
@@ -108,10 +113,22 @@ public final class GoldenBeansGameCenter {
                 }
 
                 attempted.add(candidate.key() + ":" + remainingDraws);
-                // 候选的 iepTaskId 就是该游戏的动作码，直接作为 action 交给协议上报
-                GameTask gameTask = GameTask.resolveOrDiscover(candidate.getAppId(),
-                        goldenbeansRpcCall.GAME_CHANNEL, candidate.getTaskId(),
-                        "金豆乐园:" + candidate.getAppId(), null);
+                // 已收录直接用；未收录时优先用权益列表里的游戏名做标题推导/盲试厂商
+                String candidateTitle = "金豆乐园:" + candidate.getAppId();
+                GameTask gameTask;
+                if (!candidate.getTitle().isEmpty()) {
+                    gameTask = GameTask.resolveAny(candidate.getAppId(),
+                            goldenbeansRpcCall.GAME_CHANNEL, candidate.getTaskId(), candidate.getTitle());
+                } else if (GameTask.hasIndexedGame(candidate.getAppId())) {
+                    String indexed = GameTask.indexedName(candidate.getAppId());
+                    gameTask = GameTask.resolveAny(candidate.getAppId(),
+                            goldenbeansRpcCall.GAME_CHANNEL, candidate.getTaskId(),
+                            indexed.isEmpty() ? candidateTitle : indexed);
+                } else {
+                    gameTask = GameTask.resolveOrDiscover(candidate.getAppId(),
+                            goldenbeansRpcCall.GAME_CHANNEL, candidate.getTaskId(),
+                            candidateTitle, null);
+                }
                 if (gameTask == null) {
                     continue;
                 }

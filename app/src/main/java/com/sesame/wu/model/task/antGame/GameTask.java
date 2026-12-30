@@ -380,9 +380,9 @@ public final class GameTask {
         try {
             android.content.Context ctx = com.sesame.wu.hook.ApplicationHook.getContext();
             java.io.File dir = ctx != null
-                    ? new java.io.File(ctx.getFilesDir(), "sesame-M")
+                    ? new java.io.File(ctx.getFilesDir(), "Sesame-Wu")
                     : new java.io.File("/data/data/" + com.sesame.wu.util.ClassUtil.PACKAGE_NAME
-                            + "/files/sesame-M");
+                            + "/files/Sesame-Wu");
             if (!dir.exists() && !dir.mkdirs()) {
                 return null;
             }

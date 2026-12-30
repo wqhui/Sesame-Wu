@@ -245,6 +245,8 @@ public class ApplicationHook {
                     try {
                         AlipayMiniMarkHelper.init(classLoader);
                         AuthCodeHelper.init(classLoader);
+                        // 载入游戏协议映射（模块自带 game/games.json）；失败只影响扩展游戏，内置条目不受影响
+                        com.sesame.wu.model.task.antGame.GameTask.load();
                         AuthCodeHelper.getAuthCode("2021005114632037");
                         // ========== 关键改动：异步执行 initSimplePageManager，不阻塞 ==========
                         // 用线程直接执行（项目中大量使用 Thread 方式，贴合风格）
