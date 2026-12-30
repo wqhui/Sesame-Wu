@@ -24,6 +24,8 @@ public final class GoldenBeansGameCenter {
 
     /** 收敛轮次上限，防止服务端状态回环导致死循环 */
     private static final int MAX_ROUND = 64;
+    /** 当日次数已用尽且无可推进项：后续轮次不再查乐园列表 */
+    private static final String FLAG_GAME_CENTER_DONE = "goldenBeans::gameCenterDone";
 
     private GoldenBeansGameCenter() {
     }
@@ -33,6 +35,10 @@ public final class GoldenBeansGameCenter {
      */
     public static boolean run(int interval) {
         try {
+            // 当天次数已用尽且无可推进项：不再查乐园列表，省请求
+            if (Status.hasFlagToday(FLAG_GAME_CENTER_DONE)) {
+                return true;
+            }
             Set<String> attempted = new HashSet<>();
             for (int round = 0; round < MAX_ROUND; round++) {
                 JSONObject snapshot = GoldenBeansSupport.parse(goldenbeansRpcCall.fetchGameList());
@@ -92,6 +98,8 @@ public final class GoldenBeansGameCenter {
 
                 if (candidate == null) {
                     if (quotaLimit > 0 && usedQuota >= quotaLimit) {
+                        // 次数用尽且没有待领奖励可推进：本地记下，后续轮次不再请求
+                        Status.flagToday(FLAG_GAME_CENTER_DONE);
                         Log.record("金豆乐园🎰今日次数已用尽[" + usedQuota + "/" + quotaLimit + "]");
                     } else {
                         Log.record("金豆乐园🎰无可自动推进项#次数[" + usedQuota + "/" + quotaLimit + "]");

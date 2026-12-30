@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 
 import com.sesame.wu.util.Log;
+import com.sesame.wu.util.Status;
 
 /**
  * 金猫矿工：按服务端下发的可抓取次数逐次抓取金豆。
@@ -18,11 +19,18 @@ import com.sesame.wu.util.Log;
  */
 public final class GoldenBeansMiner {
 
+    /** 当日已无可抓取次数：后续轮次不再查矿工首页 */
+    private static final String FLAG_MINER_DONE = "goldenBeans::minerDone";
+
     private GoldenBeansMiner() {
     }
 
     public static void run(int interval) {
         try {
+            // 当天已抓完（无可抓取次数）：不再查矿工首页，省一次请求
+            if (Status.hasFlagToday(FLAG_MINER_DONE)) {
+                return;
+            }
             JSONObject indexJo = GoldenBeansSupport.parse(goldenbeansRpcCall.minerHome());
             if (!GoldenBeansSupport.ok(indexJo)) {
                 Log.goldenBeans("金猫矿工⚠️首页查询失败[" + GoldenBeansSupport.describe(indexJo) + "]");
@@ -47,6 +55,7 @@ public final class GoldenBeansMiner {
                 return;
             }
             if (!taskProgress.optBoolean("canGrab", false)) {
+                Status.flagToday(FLAG_MINER_DONE);
                 Log.goldenBeans("金猫矿工⏸️今日无可抓取次数");
                 return;
             }
@@ -121,6 +130,8 @@ public final class GoldenBeansMiner {
                 Log.goldenBeans("金猫矿工⛏️抓取[第" + grabbedTimes + "次]"
                         + GoldenBeansSupport.awardText(grabResponse));
             }
+            // 次数已用完 / 服务端标记不可抓：本地记下，后续轮次不再查矿工首页
+            Status.flagToday(FLAG_MINER_DONE);
             Log.goldenBeans("金猫矿工⛏️完成#共抓取[" + grabbedTimes + "]次");
         } catch (Throwable th) {
             Log.i(GoldenBeansSupport.TAG, "runMiner err:");

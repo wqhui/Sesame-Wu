@@ -25,6 +25,8 @@ public final class GoldenBeansMall {
     private static final String FLAG_EXCHANGE_PREFIX = "goldenBeans::mallExchange::";
     /** 单轮兑换次数封顶，防止勾选过多时连续下单 */
     private static final int MAX_EXCHANGE_PER_RUN = 5;
+    /** 当日勾选的商品都已没有可兑次数：后续轮次连商城列表也不再请求 */
+    private static final String FLAG_ALL_DONE = "goldenBeans::mallAllDone";
     private static final int PAGE_SIZE = 20;
 
     private GoldenBeansMall() {
@@ -33,6 +35,10 @@ public final class GoldenBeansMall {
     /** 同步候选并兑换已勾选的商品；列表无条件同步，兑换受开关控制 */
     public static boolean run(int interval, Map<String, Integer> selected, boolean exchangeEnabled) {
         try {
+            // 当天勾选项已全部兑完：不再请求商城列表与兑换，省请求
+            if (Status.hasFlagToday(FLAG_ALL_DONE)) {
+                return true;
+            }
             JSONArray items = fetchItems(interval);
             if (items == null) {
                 return false;
@@ -46,6 +52,7 @@ public final class GoldenBeansMall {
                 return true;
             }
             int exchanged = 0;
+            boolean anyRemaining = false;
             for (int i = 0; i < items.length() && exchanged < MAX_EXCHANGE_PER_RUN; i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item == null) {
@@ -56,17 +63,48 @@ public final class GoldenBeansMall {
                     continue;
                 }
                 Integer limit = selected.get(name);
-                if (exchange(interval, item, limit == null ? 0 : limit)) {
+                int dailyLimit = limit == null ? 0 : limit;
+                // 还有「今天可能还能兑」的商品：本轮没兑完也不能置完成标记
+                if (needsExchange(item, dailyLimit)) {
+                    anyRemaining = true;
+                }
+                if (exchange(interval, item, dailyLimit)) {
                     exchanged++;
                 }
             }
             Log.goldenBeans("金豆商城🛒本轮兑换[" + exchanged + "]项");
+            if (!anyRemaining) {
+                // 勾选的商品今天都兑完（当日次数用完 / 服务端 dayLeft=0）：
+                // 本地记下，后续轮次连商城列表都不再请求
+                Status.flagToday(FLAG_ALL_DONE);
+                Log.record("金豆商城⏭️今日勾选项已兑完#后续不再请求");
+            }
             return true;
         } catch (Throwable th) {
             Log.i(GoldenBeansSupport.TAG, "mall err:");
             Log.printStackTrace(GoldenBeansSupport.TAG, th);
             return false;
         }
+    }
+
+    /** 该商品今天还值不值得去兑：纯金豆、当日未兑完、未达自设每日次数 */
+    private static boolean needsExchange(JSONObject item, int dailyLimit) {
+        if (item.optString("spuId", "").isEmpty() || item.optString("skuId", "").isEmpty()) {
+            return false;
+        }
+        if (item.optBoolean("needMoney", false)) {
+            return false;
+        }
+        if (item.optInt("dayLeft", -1) == 0) {
+            return false;
+        }
+        if (dailyLimit > 0) {
+            int done = Status.getIntFlagToday(FLAG_EXCHANGE_PREFIX + item.optString("spuName", ""));
+            if (done >= dailyLimit) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 拉取商城商品并摊平为兑换视图（每个 spu 只取第一个规格） */

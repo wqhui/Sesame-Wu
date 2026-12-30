@@ -18,6 +18,8 @@ public final class GoldenBeansExchange {
 
     /** 当日肥料换豆已获得的金豆数（与芝麻粒路径语义对齐；农场入口费:豆=1:1） */
     private static final String FLAG_MANURE_AMOUNT = "goldenBeans::manureExchangeBeanAmount";
+    /** 当日肥料换豆已确认没得换（服务端额度用尽或已达自设上限）：后续轮次不再查资格 */
+    private static final String FLAG_MANURE_FULL = "goldenBeans::manureExchangeDone";
     /** 当日芝麻粒换豆已获得的金豆数 */
     private static final String FLAG_SESAME_BEAN_AMOUNT = "goldenBeans::sesameExchangeBeanAmount";
     /** 芝麻粒换豆已达当日上限：打过标记后当天不再查询资格，避免每轮白打接口 */
@@ -35,6 +37,10 @@ public final class GoldenBeansExchange {
      */
     public static void exchangeManure(int interval, int dailyLimit) {
         try {
+            // 当天已确认没得换：不再查资格，省一次接口
+            if (Status.hasFlagToday(FLAG_MANURE_FULL)) {
+                return;
+            }
             JSONObject indexJo = GoldenBeansSupport.parse(goldenbeansRpcCall.home());
             if (!GoldenBeansSupport.ok(indexJo)) {
                 Log.goldenBeans("金豆换豆⚠️资格查询失败[" + GoldenBeansSupport.describe(indexJo) + "]");
@@ -74,7 +80,13 @@ public final class GoldenBeansExchange {
             long availableLong = Math.max(Math.min(serverLimitLong, userRemaining), 0);
             int reserved = (int) Math.min(availableLong, Integer.MAX_VALUE);
             if (reserved <= 0) {
-                Log.record("金豆换豆⏸️可兑换额度不足#跳过");
+                if (remainQuota <= 0 || userRemaining <= 0) {
+                    // 服务端额度用尽 / 已达自设每日上限：本地记下，后续轮次不再查资格
+                    Status.flagToday(FLAG_MANURE_FULL);
+                    Log.record("金豆换豆⏸️今日额度已用完#后续不再查询");
+                } else {
+                    Log.record("金豆换豆⏸️可兑换额度不足#跳过");
+                }
                 return;
             }
             if (reserved < minExchangeAmount) {
