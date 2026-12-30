@@ -51,8 +51,25 @@ public final class GoldenBeansMall {
             if (selected == null || selected.isEmpty()) {
                 return true;
             }
-            int exchanged = 0;
+            // 先整体扫一遍：勾选的商品里今天还有没有可兑的（不受单轮 5 项封顶影响，
+            // 否则被 break 拦下的项没扫到，会被误判成「今天都兑完了」）
             boolean anyRemaining = false;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                String name = item.optString("spuName", "");
+                if (name.isEmpty() || !selected.containsKey(name)) {
+                    continue;
+                }
+                Integer limit = selected.get(name);
+                if (needsExchange(item, limit == null ? 0 : limit)) {
+                    anyRemaining = true;
+                    break;
+                }
+            }
+            int exchanged = 0;
             for (int i = 0; i < items.length() && exchanged < MAX_EXCHANGE_PER_RUN; i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item == null) {
@@ -63,12 +80,7 @@ public final class GoldenBeansMall {
                     continue;
                 }
                 Integer limit = selected.get(name);
-                int dailyLimit = limit == null ? 0 : limit;
-                // 还有「今天可能还能兑」的商品：本轮没兑完也不能置完成标记
-                if (needsExchange(item, dailyLimit)) {
-                    anyRemaining = true;
-                }
-                if (exchange(interval, item, dailyLimit)) {
+                if (exchange(interval, item, limit == null ? 0 : limit)) {
                     exchanged++;
                 }
             }

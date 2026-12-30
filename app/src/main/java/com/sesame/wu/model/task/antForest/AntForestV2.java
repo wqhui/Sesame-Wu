@@ -824,11 +824,11 @@ public class AntForestV2 extends ModelTask {
                 //1V1能量挑战
                 if (energyPvp.getValue()) {
                     if (updateUserConfigEnergyPvp()) {
+                        queryPvpHomeInfo(Boolean.TRUE.equals(pvpRecycleQuiz.getValue()));
                         Integer latestChangeHour = pvpChangeDefenderTime.getValue();
                         if (latestChangeHour != null) {
                             changeDefenderIfNeeded(latestChangeHour);
                         }
-                        queryPvpHomeInfo(Boolean.TRUE.equals(pvpRecycleQuiz.getValue()));
                         receivePvpRewards();
                     }
 
