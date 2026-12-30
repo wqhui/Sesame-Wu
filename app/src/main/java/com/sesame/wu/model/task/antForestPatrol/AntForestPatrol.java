@@ -119,13 +119,13 @@ public class AntForestPatrol extends ModelTask {
                 LegacyPatrolWorkflow.queryAnimalAndPiece();
                 sleepInterval();
             }
-            // ⑤ 新版大富翁巡护
+            // ⑤ 新版大富翁巡护（多保护地遍历；证书兑换随巡护按保护地逐个做）
             if (monopolyPatrol.getValue()) {
-                MonopolyPatrolWorkflow.run(monopolyTasks.getValue());
+                MonopolyPatrolWorkflow.runAllRegions(monopolyTasks.getValue(), exchangeCertificate.getValue());
                 sleepInterval();
             }
-            // ⑥ 保护证书兑换
-            if (exchangeCertificate.getValue()) {
+            // ⑥ 保护证书兑换（未开启新版巡护时单独按当前保护地兑换一次）
+            if (exchangeCertificate.getValue() && !monopolyPatrol.getValue()) {
                 MonopolyPatrolWorkflow.exchangeCertificate();
                 sleepInterval();
             }

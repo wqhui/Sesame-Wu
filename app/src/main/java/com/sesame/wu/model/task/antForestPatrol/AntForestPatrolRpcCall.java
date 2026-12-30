@@ -24,6 +24,19 @@ public class AntForestPatrolRpcCall {
         return ApplicationHook.requestString("alipay.antisle.monopoly.h5.queryMonopolyEntryInfo", args1);
     }
 
+    /** 新版保护地：地图页（含全部保护地列表 regionList 与当前保护地展区） */
+    public static String queryMonopolyMapPage() {
+        String args = "[{\"source\":\"monopoly_home_animal\",\"uniqueId\":\"" + uniqueId() + "\"}]";
+        return ApplicationHook.requestString("alipay.antisle.monopoly.h5.queryMonopolyMapPage", args);
+    }
+
+    /** 新版保护地：切换当前巡护的保护地（regionCode 为查询地图页得到的区域码） */
+    public static String switchMonopolyRegion(String regionCode) {
+        String args = "[{\"regionCode\":\"" + regionCode
+                + "\",\"source\":\"monopoly_home_animal\",\"uniqueId\":\"" + uniqueId() + "\"}]";
+        return ApplicationHook.requestString("alipay.antisle.monopoly.h5.switchMonopolyRegion", args);
+    }
+
     /** 查询当前占用中的动物伙伴（含可领取能量状态） */
     public static String queryUsingCreatureInfo(String uid) {
         String args1 = "[{\"source\":\"" + FOREST_SOURCE + "\",\"targetUserId\":\"" + uid

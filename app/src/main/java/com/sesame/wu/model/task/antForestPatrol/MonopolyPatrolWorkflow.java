@@ -185,6 +185,77 @@ public class MonopolyPatrolWorkflow {
 
     // ---- 任务处理（AntOcean 模式，替代 AG 的 TaskFlow）-------------------
 
+    /**
+     * 多保护地遍历：查询地图页的全部保护地，逐个切换到目标保护地后巡护。
+     * <p>原先只巡护当前所在保护地，多个保护地并行时其它区域的任务与骰子永远碰不到。
+     * 地图页拿不到/无区域列表时退化为单区域（原行为）。
+     *
+     * @param tasksEnabled    是否同时做巡护任务
+     * @param exchangeCert    是否在每个保护地尝试兑换保护证书
+     */
+    public static void runAllRegions(boolean tasksEnabled, boolean exchangeCert) {
+        try {
+            JSONObject mapPage = parsePatrolResponse(AntForestPatrolRpcCall.queryMonopolyMapPage());
+            JSONArray regionList = mapPage == null ? null : mapPage.optJSONArray("regionList");
+            if (regionList == null || regionList.length() == 0) {
+                Log.i(TAG, "地图页未返回保护地列表，按单区域巡护");
+                run(tasksEnabled);
+                if (exchangeCert) {
+                    exchangeCertificate();
+                }
+                return;
+            }
+            // 由 regionList 中 currentRegion=true 确定当前所在保护地；切走后该标记会过期，
+            // 故自行跟踪当前已切到的区域，避免原地重复巡护
+            String activeRegion = "";
+            for (int i = 0; i < regionList.length(); i++) {
+                JSONObject r = regionList.optJSONObject(i);
+                if (r != null && r.optBoolean("currentRegion", false)) {
+                    activeRegion = r.optString("regionCode", "");
+                    break;
+                }
+            }
+            int patrolled = 0;
+            for (int i = 0; i < regionList.length(); i++) {
+                JSONObject region = regionList.optJSONObject(i);
+                if (region == null) {
+                    continue;
+                }
+                String regionCode = region.optString("regionCode", "");
+                String regionName = region.optString("regionName", "");
+                if (regionName.isEmpty()) {
+                    JSONObject displayInfo = region.optJSONObject("displayInfo");
+                    regionName = displayInfo == null ? "" : displayInfo.optString("regionNameText", "");
+                }
+                if (regionName.isEmpty()) {
+                    regionName = regionCode;
+                }
+                // 仅处理已开放的保护地；PREPARING 表示尚未到开放时间
+                if (regionCode.isEmpty() || "PREPARING".equals(region.optString("regionAvailability", ""))) {
+                    continue;
+                }
+                if (!regionCode.equals(activeRegion)) {
+                    JSONObject sr = parsePatrolResponse(AntForestPatrolRpcCall.switchMonopolyRegion(regionCode));
+                    if (sr == null || !"SUCCESS".equals(sr.optString("resultCode", ""))) {
+                        Log.record("新版巡护🌲[" + regionName + "]切换失败，跳过该保护地");
+                        continue;
+                    }
+                    activeRegion = regionCode;
+                }
+                Log.record("新版巡护🌲开始巡护[" + regionName + "]");
+                run(tasksEnabled);
+                if (exchangeCert) {
+                    exchangeCertificate();
+                }
+                patrolled++;
+            }
+            Log.record("新版巡护🌲本次巡护保护地[" + patrolled + "个]");
+        } catch (Throwable t) {
+            Log.i(TAG, "runAllRegions err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
     private static void runTasks(String regionCode) {
         if (regionCode == null || regionCode.isEmpty()) return;
         String sceneCode;
