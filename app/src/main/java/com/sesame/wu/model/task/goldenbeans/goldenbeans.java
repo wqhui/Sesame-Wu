@@ -2,6 +2,7 @@ package com.sesame.wu.model.task.goldenbeans;
 
 import org.json.JSONObject;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 
 import com.sesame.wu.data.ModelFields;
@@ -9,8 +10,10 @@ import com.sesame.wu.data.ModelGroup;
 import com.sesame.wu.data.modelFieldExt.BooleanModelField;
 import com.sesame.wu.data.modelFieldExt.IntegerModelField;
 import com.sesame.wu.data.modelFieldExt.StringModelField;
+import com.sesame.wu.data.modelFieldExt.SelectAndCountModelField;
 import com.sesame.wu.data.modelFieldExt.SelectModelField;
 import com.sesame.wu.data.task.ModelTask;
+import com.sesame.wu.entity.AlipayGoldenBeansMallItem;
 import com.sesame.wu.entity.AlipayGoldenBeansTaskList;
 import com.sesame.wu.model.base.TaskCommon;
 import com.sesame.wu.util.Log;
@@ -47,6 +50,9 @@ public class goldenbeans extends ModelTask {
     private IntegerModelField goldenBeansManureExchangeLimit;
     private BooleanModelField goldenBeansAutoSesameExchange;
     private IntegerModelField goldenBeansSesameExchangeLimit;
+    /** 金豆商城兑换权益开关（可兑列表无条件同步，供配置页勾选） */
+    private BooleanModelField goldenBeansMallExchange;
+    private SelectAndCountModelField GoldenBeansMallItemList;
     /** 金豆各步操作之间的等待范围（毫秒） */
     private StringModelField executeInterval;
 
@@ -76,6 +82,8 @@ public class goldenbeans extends ModelTask {
         modelFields.addField(goldenBeansManureExchangeLimit = new IntegerModelField("goldenBeansManureExchangeLimit", "金豆夺宝 | 肥料换豆每日金豆上限(0不限)", 0, 0, 10000));
         modelFields.addField(goldenBeansAutoSesameExchange = new BooleanModelField("goldenBeansAutoSesameExchange", "金豆夺宝 | 自动芝麻粒换豆", false));
         modelFields.addField(goldenBeansSesameExchangeLimit = new IntegerModelField("goldenBeansSesameExchangeLimit", "金豆夺宝 | 芝麻粒换豆每日金豆上限(0不限)", 0, 0, 10000));
+        modelFields.addField(goldenBeansMallExchange = new BooleanModelField("goldenBeansMallExchange", "金豆夺宝 | 商城兑换权益", false));
+        modelFields.addField(GoldenBeansMallItemList = new SelectAndCountModelField("GoldenBeansMallItemList", "金豆夺宝 | 商城可兑列表", new LinkedHashMap<>(), AlipayGoldenBeansMallItem::getList, "请填写每日兑换次数(0为不限)"));
         modelFields.addField(executeInterval = new StringModelField("executeInterval", "操作间隔(范围)", "500-1500"));
         return modelFields;
     }
@@ -109,9 +117,10 @@ public class goldenbeans extends ModelTask {
             boolean resyncEnabled = GoldenBeansSupport.enabled(goldenBeansCollectReward);
             boolean manureEnabled = GoldenBeansSupport.enabled(goldenBeansAutoManureExchange);
             boolean sesameEnabled = GoldenBeansSupport.enabled(goldenBeansAutoSesameExchange);
+            boolean mallEnabled = GoldenBeansSupport.enabled(goldenBeansMallExchange);
 
             if (!signEnabled && !fortuneEnabled && !popupEnabled && !taskEnabled && !gameEnabled
-                    && !mineEnabled && !resyncEnabled && !manureEnabled && !sesameEnabled) {
+                    && !mineEnabled && !resyncEnabled && !manureEnabled && !sesameEnabled && !mallEnabled) {
                 Log.record("金豆夺宝功能未开启#本轮跳过");
                 return;
             }
@@ -154,6 +163,9 @@ public class goldenbeans extends ModelTask {
             if (sesameEnabled) {
                 GoldenBeansExchange.exchangeSesame(interval, dailyLimit(goldenBeansSesameExchangeLimit));
             }
+
+            // 商城可兑列表无条件同步（供配置页勾选），兑换才受开关控制
+            GoldenBeansMall.run(interval, GoldenBeansMallItemList.getValue(), mallEnabled);
 
             if (resyncEnabled) {
                 resync(interval);
