@@ -16,6 +16,7 @@ import com.sesame.wu.data.task.TaskAward;
 import com.sesame.wu.data.task.TaskAttemptPolicy.Outcome;
 import com.sesame.wu.entity.AlipayAntMemberAdTaskList;
 import com.sesame.wu.entity.AlipayAntMemberTaskList;
+import com.sesame.wu.entity.AlipayWelfareFundTaskList;
 import com.sesame.wu.entity.AlipayMemberCreditSesameTaskList;
 import com.sesame.wu.entity.MemberBenefit;
 import com.sesame.wu.hook.ApplicationHook;
@@ -139,6 +140,12 @@ public class AntMember extends ModelTask {
     private SelectModelField antInsuranceOptions;
     private BooleanModelField signinCalendar;
     private BooleanModelField enableGoldTicket;
+    /** 网商银行福利金：签到与任务（报名→完成领奖） */
+    private BooleanModelField welfareFund;
+    private BooleanModelField welfareFundSign;
+    private BooleanModelField welfareFundTask;
+    private BooleanModelField AutoWelfareFundTaskList;
+    private SelectModelField WelfareFundTaskList;
     private BooleanModelField enableGameCenter;
     private BooleanModelField memberGameParadise;  // 游戏中心 | 会员乐园浏览奖励
     private BooleanModelField merchantSignIn;
@@ -199,6 +206,11 @@ public class AntMember extends ModelTask {
         //modelFields.addField(antInsuranceOptions = new SelectModelField("antInsuranceOptions", "蚂蚁保 | 选项", new LinkedHashSet<>(), CustomOption::getAntInsuranceOptions));
         modelFields.addField(signinCalendar = new BooleanModelField("signinCalendar", "消费金 | 签到", false));
         modelFields.addField(enableGoldTicket = new BooleanModelField("enableGoldTicket", "黄金票 | 签到", false));
+        modelFields.addField(welfareFund = new BooleanModelField("welfareFund", "福利金 | 开启", false));
+        modelFields.addField(welfareFundSign = new BooleanModelField("welfareFundSign", "福利金 | 签到", true));
+        modelFields.addField(welfareFundTask = new BooleanModelField("welfareFundTask", "福利金 | 任务", true));
+        modelFields.addField(AutoWelfareFundTaskList = new BooleanModelField("AutoWelfareFundTaskList", "福利金任务 | 自动黑白名单", true));
+        modelFields.addField(WelfareFundTaskList = new SelectModelField("WelfareFundTaskList", "福利金任务 | 黑名单列表", new LinkedHashSet<>(), AlipayWelfareFundTaskList::getList));
         modelFields.addField(merchantSignIn = new BooleanModelField("merchantSignIn", "商家服务 | 签到", false));
         modelFields.addField(merchantKMDK = new BooleanModelField("merchantKMDK", "商家服务 | 开门打卡", false));
         sesameLeYouJi.addFields(modelFields);
@@ -334,6 +346,11 @@ public class AntMember extends ModelTask {
                         MerchantService.merchantKMDK();
                     }
                 }
+            }
+            // 网商银行福利金：签到 + 任务（报名 → 完成领奖）
+            if (welfareFund.getValue()) {
+                WelfareFund.run(welfareFundSign.getValue(), welfareFundTask.getValue(),
+                        AutoWelfareFundTaskList.getValue(), WelfareFundTaskList.getValue());
             }
             // 芝麻粒乐游记、赚工分放在最后：长耗时任务不拖住前面的会员功能
             if (sesameLeYouJi.getEnabledField().getValue()) {

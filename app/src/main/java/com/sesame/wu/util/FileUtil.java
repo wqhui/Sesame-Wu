@@ -609,6 +609,14 @@ public class FileUtil {
         }
         return file;
     }
+
+    public static File getWelfareFundTaskListMapFile() {
+        File file = new File(MAIN_DIRECTORY_FILE, "WelfareFundTask.json");
+        if (file.exists() && file.isDirectory()) {
+            file.delete();
+        }
+        return file;
+    }
     
     /** 小游戏任务表（内置表 + 运行期补充，落盘便于查看与手工修正） */
     public static File getMiniGameTaskTableFile() {
