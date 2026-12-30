@@ -20,6 +20,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BooleanSupplier;
 
 /**
  * 游戏任务上报工具类
@@ -43,6 +44,14 @@ public enum GameTask {
     private final String channel;
     private final String version;
     private final int requestsPerEgg; // 完成1个🥚要多少次 为了防止网络崩溃 多加1次
+
+    /**
+     * 外网游戏服的连接/读取超时。
+     * <p>{@code reportSync} 在任务线程同步执行，超时过长会把整轮任务卡死；
+     * 读超时留得比连接长以容忍弱网首包。
+     */
+    private static final int CONNECT_TIMEOUT_MS = 5_000;
+    private static final int READ_TIMEOUT_MS = 8_000;
     private String cachedToken; // 缓存登录Token
 
     /**
@@ -163,8 +172,8 @@ public enum GameTask {
             // 建立HTTP连接
             URL url = new URL("https://gamesapi2.aslk2018.com/v2/game/login");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
@@ -254,6 +263,58 @@ public enum GameTask {
      */
     public int reportSync(String gameType, int eggCount) {
         return reportSync(gameType, eggCount, Log::other);
+    }
+
+    /**
+     * 同步执行上报任务，每成功一次就询问 {@code reached} 是否已达目标。
+     *
+     * <p>服务端达成所需次数由接口内部决定、协议未给出，故不能把固定次数当准绳：
+     * 以真实状态推进为准，{@link #requestsPerEgg} 仅作上限兜底。已达目标即停发，
+     * 可免掉多余的外网直连（这类请求绕过支付宝网关，是风控最敏感的部分）。
+     *
+     * @param gameType        日志展示用的场景名
+     * @param eggCount        目标蛋数量
+     * @param channelOverride 非空时覆盖 action_finish_channel；为空用枚举默认渠道
+     * @param reached         每次上报成功后回调，返回 {@code true} 表示目标已达成、不再续发；
+     *                        为 null 则发满次
+     * @return 成功上报的次数
+     */
+    public int reportSync(String gameType, int eggCount, String channelOverride, BooleanSupplier reached) {
+        if (eggCount <= 0) {
+            return 0;
+        }
+        int maxReports = eggCount * this.requestsPerEgg;
+        String channel = (channelOverride == null || channelOverride.isEmpty())
+                ? this.channel : channelOverride;
+        if (channel == null || channel.isEmpty()) {
+            Log.error("无法上报⚠️action_finish_channel为空");
+            return 0;
+        }
+        this.cachedToken = login(gameType);
+        if (this.cachedToken == null || this.cachedToken.isEmpty()) {
+            Log.error("无法获取⚠️有效的Token，放弃上报任务");
+            return 0;
+        }
+        int successfulReports = 0;
+        for (int i = 1; i <= maxReports; i++) {
+            if (!executeSingleReport(gameType, i, maxReports, channel).success) {
+                break;
+            }
+            successfulReports++;
+            // 已达成就不必再发：真实状态比固定的 requestsPerEgg 可靠
+            if (reached != null && reached.getAsBoolean()) {
+                break;
+            }
+            if (i < maxReports) {
+                try {
+                    Thread.sleep(new Random().nextInt(2001) + 1000); // 1000-3000ms随机休眠
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return successfulReports;
     }
 
     /**
@@ -377,8 +438,8 @@ public enum GameTask {
             // 建立HTTP连接
             URL url = new URL("https://gamesapi2.aslk2018.com/v2/zfb/taskReport");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("authorization", this.cachedToken);
