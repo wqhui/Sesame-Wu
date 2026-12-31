@@ -1397,12 +1397,11 @@ public class AntForestV2 extends ModelTask {
                             break;
                     }
                 }
-                //兼容组队模式
-                JSONObject selfHomeObject = new JSONObject(AntForestRpcCall.queryHomePage());
+                //兼容组队模式：直接复用已查询的好友主页判定组队状态，不再为每个好友额外请求一次首页
                 //不是自己或者是自己不在组队模式全收的情况
-                //if (batchRobEnergy.getValue() && (!isSelf || (CollectSelfEnergyType.getValue() == CollectSelfType.ALL && !isTeam(selfHomeObject)))) {
+                //if (batchRobEnergy.getValue() && (!isSelf || (CollectSelfEnergyType.getValue() == CollectSelfType.ALL && !isTeam(userHomeObject)))) {
                 //不在组队模式全收的情况
-                if (batchRobEnergy.getValue() && (CollectSelfEnergyType.getValue() == CollectSelfType.ALL) && !isTeam(selfHomeObject)) {
+                if (batchRobEnergy.getValue() && (CollectSelfEnergyType.getValue() == CollectSelfType.ALL) && !isTeam(userHomeObject)) {
                     Iterator<Long> iterator = bubbleIdList.iterator();
                     List<Long> batchBubbleIdList = new ArrayList<>();
                     while (iterator.hasNext()) {
