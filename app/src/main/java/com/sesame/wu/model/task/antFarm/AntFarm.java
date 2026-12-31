@@ -4239,10 +4239,19 @@ public class AntFarm extends ModelTask {
                     // 不再按 title/desc 关键字分派：服务端文案一改就会整类任务不执行（列表拿到了却没有任何动作），
                     // 这里改为全部尝试，确实做不了的交给自动拉黑机制剔除
                     if (!matched) {
+                        String bizKey = jo.optString("bizKey");
+                        // 交易/履约类（如捐款任务）：finishTask 与 doFarmTask 都会被服务端判风险，直接不申报并永久拉黑
+                        // （本路径不经 TaskAttemptPolicy.handle，拉黑只能在这里做）
+                        if (TaskAlternative.isTransactionTask(bizKey)) {
+                            MessageUtil.MarkTaskBlackListPermanent("AntFarm", "AntFarmDrawMachineTaskList",
+                                    "庄园装扮抽抽乐任务", title);
+                            todoSkipped++;
+                            Log.farm("抽抽乐⏭️交易/履约类[" + title + "]#不申报，已永久拉黑");
+                            continue;
+                        }
                         // 服务端偶发返回 limit==times 的 TODO 任务，此时仍尝试一次，避免有任务却整轮不执行
                         int tryTimes = remain > 0 ? remain : 1;
                         String via = null;
-                        String bizKey = jo.optString("bizKey");
                         for (int j = 0; j < tryTimes; j++) {
                             JSONObject jofinishTask = new JSONObject(AntFarmRpcCall.finishTask(taskId, taskSceneCode));
                             if (MessageUtil.checkSuccess(TAG, jofinishTask)) {

@@ -591,6 +591,22 @@ public class AntOrchard extends ModelTask {
                         JSONObject alt = new JSONObject(AntOrchardRpcCall.finishDrawTaskV2(sceneCode, taskType, userId));
                         if (MessageUtil.checkResultCode(TAG, alt)) {
                             Log.farm("农场抽抽乐⚗任务完成[" + title + "]#备用接口");
+                        } else if (TaskAlternative.hit(alt, sceneCode)) {
+                            // 400000040 不支持 rpc 调用：走 doFarmTask 伪申报（本家场景 ORCHARD / ANTFARM_ORCHARD），
+                            // 提交后回读抽抽乐任务列表核对；不确认则下轮再试，不当作失败告警
+                            try {
+                                TaskAlternative.doFarmTask(taskType, sceneCode,
+                                        TaskAlternative.DEFAULT_VERSION, "ORCHARD", "ANTFARM_ORCHARD");
+                                TimeUtil.sleep(1500);
+                                if (TaskAttemptPolicy.isDone(probeOrchardDrawTaskStatus(sceneCode, taskType))) {
+                                    Log.farm("农场抽抽乐🧾完成[" + title + "]#doFarmTask");
+                                } else {
+                                    Log.record("农场抽抽乐🕓已触发[" + title + "]#doFarmTask，结果以任务列表为准");
+                                }
+                            } catch (Throwable t) {
+                                Log.i(TAG, "农场抽抽乐伪申报 err:");
+                                Log.printStackTrace(TAG, t);
+                            }
                         } else {
                             Log.record("农场抽抽乐⚗任务完成失败[" + title + "]#" + alt);
                             // 两条腿都失败：按既有自动拉黑规则记账（白名单任务会被拦下）
@@ -2443,6 +2459,12 @@ public class AntOrchard extends ModelTask {
         } catch (Throwable t) {
             Log.error("农场首页浮球🎮[" + task.title + "]完成响应解析失败#响应=" + MessageUtil.briefResponse(raw));
             Log.printStackTrace(TAG, t);
+            return;
+        }
+        if ("400000057".equals(jo.optString("code", "").trim())) {
+            // 任务实例已失效（多为跨天残留的旧实例）：不再重试也不报错
+            Status.flagToday(doneFlag, userId);
+            Log.record("农场首页浮球🎮[" + task.title + "]任务实例已失效#跳过");
             return;
         }
         if (!isOrchardRpcSuccessResponse(jo)) {

@@ -3121,7 +3121,11 @@ public class AntMember extends BaseAntMember {
                             }
                         }
                         if (recordId == null || recordId.isEmpty()) {
-                            Log.error(TAG + "芝麻信用💳领取任务[" + taskTitle + "]失败#响应=" + MessageUtil.briefResponse(s));
+                            if ("PROMISE_TEMPLATE_NOT_EXIST".equals(responseObj.optString("resultCode", ""))) {
+                                Log.record("芝麻信用💳[" + taskTitle + "]#生活记录模板不存在，跳过");
+                            } else {
+                                Log.error(TAG + "芝麻信用💳领取任务[" + taskTitle + "]失败#响应=" + MessageUtil.briefResponse(s));
+                            }
                             continue;
                         }
                     }
@@ -3461,6 +3465,17 @@ public class AntMember extends BaseAntMember {
      * 炼金专用成功判断：对齐 Sesame-AG 的 ResChecker，比全局 checkResultCode 更宽松。
      * 仅炼金流程使用，避免影响其它已有模块。
      */
+    /** 临时性网络错误（error=46/48 网络不可用/稍后重试）：不当作失败告警，下轮重试 */
+    private static boolean isTransientNetError(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        String err = jo.optString("error", "").trim();
+        String msg = jo.optString("errorMessage", jo.optString("resultView", ""));
+        return "46".equals(err) || "48".equals(err)
+                || msg.contains("网络不可用") || msg.contains("稍后重试");
+    }
+
     private static boolean checkAlchemyRes(JSONObject jo) {
         try {
             if (jo == null) {
@@ -3814,6 +3829,10 @@ public class AntMember extends BaseAntMember {
                     }
                     else if (autoBlacklistAlchemyTask(templateId, title, finishJo)) {
                         // 服务端按错误码明确判定做不了：已落盘跳过，日志按提示级别记而非 ERROR
+                    }
+                    else if (isTransientNetError(finishJo)) {
+                        // 46/48 网络不可用、稍后重试：临时故障，下轮会重新尝试，不打 ERROR
+                        Log.record("芝麻炼金⚗攒粒任务[" + title + "]网络异常，下轮重试");
                     }
                     else {
                         Log.error("芝麻炼金⚗攒粒任务 finish 失败: " + title + " - resultCode=" + finishJo.optString("resultCode")

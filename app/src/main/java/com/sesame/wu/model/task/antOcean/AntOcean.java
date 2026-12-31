@@ -2128,6 +2128,10 @@ public class AntOcean extends ModelTask {
                     Log.record("海洋摸鱼🐟服务端未返回剩余摸鱼次数，结束摸鱼循环避免死循环");
                     break;
                 }
+                // 每次摸鱼之间随机停顿 1~3 秒，避免连续请求间隔过短触发风控
+                if (remainTouchChance > 0) {
+                    TimeUtil.sleep(1000L + (long) (Math.random() * 2000L));
+                }
             }
 
             if (touchGuard >= MAX_TOUCH) {
@@ -2213,6 +2217,11 @@ public class AntOcean extends ModelTask {
                     }
                     JSONObject result = new JSONObject(AntOceanRpcCall.fishAppraise(seasonId, imageId, targetUserId));
                     if (!MessageUtil.checkResultCode(TAG, result)) {
+                        // 「用户手绘的鱼才能被评价，换条试试」：这类牌不支持评价，跳过换下一条即可，不算失败
+                        if ("FISH_NOT_SUPPORT_APPRAISE".equals(result.optString("resultCode", ""))) {
+                            Log.i(TAG, "AI翻牌跳过不支持的鱼#" + result.optString("resultDesc", ""));
+                            continue;
+                        }
                         Log.error("AI翻牌失败#resultCode=" + result.optString("resultCode")
                                 + " resultDesc=" + result.optString("resultDesc")
                                 + " | 响应=" + MessageUtil.briefJson(result));
@@ -2222,6 +2231,8 @@ public class AntOcean extends ModelTask {
                     int amount = sumAppraiseEnergy(rewardList);
                     earned += amount;
                     acted = true;
+                    // 连续翻牌之间留出随机停顿（1~2 秒），避免请求过密
+                    TimeUtil.sleep(1000L + (long) (Math.random() * 1000L));
                     // 翻牌没拿到能量（例如今天奖励已领完）或剩余奖励次数归零 → 本轮到此为止
                     if (amount <= 0) {
                         // 翻牌成功却一条奖励都没有：这是「今日奖励次数已领完」的信号

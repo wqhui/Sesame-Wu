@@ -209,6 +209,10 @@ public final class GameTask {
                     return;
                 }
                 try {
+                    // RPC 桥在登录/初始化流程完成后才就绪：未就绪时静默等待下一轮，避免空指针刷错误日志
+                    if (!com.sesame.wu.hook.ApplicationHook.isRpcReady()) {
+                        continue;
+                    }
                     refreshHomeIndex();
                     return;
                 } catch (Throwable t) {

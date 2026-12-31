@@ -408,8 +408,18 @@ public final class GoldenBeansTasks {
                 }
 
                 if (STATUS_TODO.equals(taskStatus)) {
-                    if (isPayTask(taskId)) {
-                        Log.record("金豆[" + entry.alias + "]任务⏭️[" + taskName + "]需真实付款#跳过");
+                    // 底线：付款/充值类（跳外部 App 真行为）任务一律不申报、一次即永久拉黑：
+                    // 提交时服务端按真实交易校验，直接回 1009 风控并连累全部模块
+                    JSONObject displayCfg = task.optJSONObject("taskDisplayConfig");
+                    String displayDesc = displayCfg == null ? "" : displayCfg.optString("desc", "");
+                    String txText = taskName + " " + displayDesc + " " + task.optString("desc", "");
+                    if (isPayTask(taskId) || TaskAlternative.isTransactionTask(taskId)
+                            || TaskAlternative.isTransactionTask(taskName)
+                            || txText.matches(".*(充值|支付|付款|下单|订酒店|租赁|借款|贷款|消费|缴费|回收|购票).*")) {
+                        MessageUtil.MarkTaskBlackListPermanent("goldenbeans", "GoldenBeansTaskList",
+                                "金豆夺宝任务", taskName);
+                        Log.goldenBeans("金豆[" + entry.alias + "]任务⏭️[" + taskName
+                                + "]交易/支付类#不申报，已永久拉黑");
                         continue;
                     }
                     if (goldenbeansRpcCall.TASK_TYPE_EXCHANGE.equals(taskId)) {

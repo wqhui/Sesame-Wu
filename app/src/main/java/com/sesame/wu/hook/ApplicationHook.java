@@ -247,7 +247,8 @@ public class ApplicationHook {
                         AuthCodeHelper.init(classLoader);
                         // 载入游戏协议映射（模块自带 game/games.json）；失败只影响扩展游戏，内置条目不受影响
                         com.sesame.wu.model.task.antGame.GameTask.load();
-                        AuthCodeHelper.getAuthCode("2021005114632037");
+                        // 不再在启动早期预取授权码：此时 ARiver 的 OAuth 门面尚未初始化，
+                        // 每次启动都会抛 NPE 刷一屏「获取授权码失败」；真正需要取码时按需调用即可
                         // ========== 关键改动：异步执行 initSimplePageManager，不阻塞 ==========
                         // 用线程直接执行（项目中大量使用 Thread 方式，贴合风格）
                         //new Thread(() -> {
@@ -346,7 +347,7 @@ public class ApplicationHook {
             }
             // 兜底：AlipayLogin.onResume 在部分版本/场景下比 LauncherActivity 更稳定（reOpenApp 也会显式拉起）
             try {
-                hookIfExists(ClassUtil.CURRENT_USING_ACTIVITY, "onResume", COUNTER_SWITCH, new XC_MethodHook() {
+                hookIfExistsOptional(ClassUtil.CURRENT_USING_ACTIVITY, "onResume", COUNTER_SWITCH, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         String targetUid = getUserId();
@@ -584,6 +585,44 @@ public class ApplicationHook {
      *
      * @param okCounterRef 传 0 表示不计数
      */
+    /**
+     * 与 {@link #hookIfExists} 相同，但「类不存在 / 方法不存在」属当前版本预期差异时只记 debug 日志、不打错误日志。
+     * <p>用于兜底 hook（如 AlipayLogin#onResume）：主 hook 已生效时该方法缺失是正常情况，不应每次启动刷 ERROR。
+     */
+    private static boolean hookIfExistsOptional(String className, String methodName, int counter, Object... parameterTypesAndCallback) {
+        boolean ok;
+        try {
+            if (XHelpers.findClassIfExists(className, classLoader) == null) {
+                Log.i(TAG, "hook 跳过（类不存在）：" + className + "#" + methodName);
+                return false;
+            }
+            XHelpers.findAndHookMethod(className, classLoader, methodName, parameterTypesAndCallback);
+            ok = true;
+        } catch (Throwable t) {
+            boolean methodMissing = String.valueOf(t.getMessage()).contains("Method not found")
+                    || t.getCause() instanceof NoSuchMethodException;
+            if (methodMissing) {
+                Log.i(TAG, "hook 跳过（方法不存在）：" + className + "#" + methodName);
+                return false;
+            }
+            Log.printStackTrace("Hook 失败：" + className + "#" + methodName, t);
+            return false;
+        }
+        if (ok) {
+            if (counter == COUNTER_SWITCH) {
+                switchHookOk++;
+            } else if (counter == COUNTER_FG_BG) {
+                fgBgHookOk++;
+            }
+        }
+        return ok;
+    }
+
+    /** RPC 桥是否已就绪（登录/初始化流程完成后才赋值）；供启动期后台任务判断是否可发请求 */
+    public static boolean isRpcReady() {
+        return rpcBridge != null;
+    }
+
     private static boolean hookIfExists(String className, String methodName, int counter, Object... parameterTypesAndCallback) {
         boolean ok;
         if (XHelpers.findClassIfExists(className, classLoader) == null) {
