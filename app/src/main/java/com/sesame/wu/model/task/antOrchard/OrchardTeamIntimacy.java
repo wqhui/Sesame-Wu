@@ -184,6 +184,7 @@ public final class OrchardTeamIntimacy {
             }
             JSONObject data = info.optJSONObject("data");
             if (data == null) {
+                Log.record("芭芭农场⚠️亲密度[队伍信息缺少data]#响应=" + MessageUtil.briefJson(info));
                 Status.flagToday(FLAG_INTIMACY, userId);
                 return;
             }

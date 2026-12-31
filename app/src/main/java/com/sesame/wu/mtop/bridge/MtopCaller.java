@@ -91,7 +91,6 @@ public class MtopCaller {
             put.invoke(map, "isvAccessToken", "");
             put.invoke(map, "customHost", "");
             put.invoke(map, "ttid", ttid == null ? "" : ttid);
-            put.invoke(map, "ttid", "");
             put.invoke(map, "tb_eagleeyex_scm_project", "");
 
             Object headersObj;
