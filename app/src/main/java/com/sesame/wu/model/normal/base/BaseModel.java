@@ -114,6 +114,9 @@ public class BaseModel extends Model {
 
     @Getter
     private static final BooleanModelField showToast = new BooleanModelField("showToast", "气泡提示", true);
+    /** 自动过滑块/拼图验证：检测到 1009 验证弹窗时自动驱动滑块提交 */
+    @Getter
+    private static final BooleanModelField autoSlideCaptcha = new BooleanModelField("autoSlideCaptcha", "自动过滑块/拼图验证", true);
     //public static final BooleanModelField closeCaptchaDialogVPN = new BooleanModelField("closeCaptchaDialogVPN", "关闭请检查是否使用了代理软件或VPN", false);
     /** 全局请求间隔范围（毫秒）：两个未单独注册限流的 RPC 之间在这个区间内随机等待。 */
     private static final StringModelField globalRpcInterval =
@@ -178,6 +181,7 @@ public class BaseModel extends Model {
         modelFields.addField(batteryPerm);
         modelFields.addField(recordLog);
         modelFields.addField(showToast);
+        modelFields.addField(autoSlideCaptcha);
         //modelFields.addField(closeCaptchaDialogVPN);
         modelFields.addField(enableOnGoing);
         modelFields.addField(toastOffsetY);

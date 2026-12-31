@@ -193,7 +193,12 @@ public class OldRpcBridge implements RpcBridge {
                     if (!resultObject.optBoolean("success")
                             && !resultObject.optBoolean("isSuccess")) {
                         rpcEntity.setError();
-                        Log.error("old rpc response | id: " + id + " | method: " + method + " args: " + args + " | data:" + rpcEntity.getResponseString());
+                        String oldResp = rpcEntity.getResponseString();
+                        if (com.sesame.wu.util.MessageUtil.isNetworkErrorText(oldResp)) {
+                            Log.record("⚠️网络波动 | id: " + id + " | method: " + method + " | data: " + oldResp);
+                        } else {
+                            Log.error("old rpc response | id: " + id + " | method: " + method + " args: " + args + " | data:" + oldResp);
+                        }
                     }
                     return rpcEntity;
                 } catch (Throwable t) {

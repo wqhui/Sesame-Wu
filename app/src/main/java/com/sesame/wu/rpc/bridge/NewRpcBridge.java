@@ -147,7 +147,12 @@ public class NewRpcBridge implements RpcBridge {
                                             if (!(Boolean) XHelpers.callMethod(obj, "containsKey", "success")
                                                     && !(Boolean) XHelpers.callMethod(obj, "containsKey", "isSuccess")) {
                                                 rpcEntity.setError();
-                                                Log.error("new rpc response | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " args: " + rpcEntity.getRequestData() + " | data: " + rpcEntity.getResponseString());
+                                                String rpcResp = rpcEntity.getResponseString();
+                                                if (com.sesame.wu.util.MessageUtil.isNetworkErrorText(rpcResp)) {
+                                                    Log.record("⚠️网络波动 | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " | data: " + rpcResp);
+                                                } else {
+                                                    Log.error("new rpc response | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " args: " + rpcEntity.getRequestData() + " | data: " + rpcResp);
+                                                }
                                             }
                                         } catch (Exception e) {
                                             rpcEntity.setError();
@@ -262,7 +267,11 @@ public class NewRpcBridge implements RpcBridge {
                                                     if (!(Boolean) XHelpers.callMethod(obj, "containsKey", "success")
                                                             && !(Boolean) XHelpers.callMethod(obj, "containsKey", "isSuccess")) {
                                                         rpcEntity.setError();
-                                                        Log.error("new rpc response | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " args: " + rpcEntity.getRequestData() + " | data: " + rpcEntity.getResponseString());
+                                                        if (com.sesame.wu.util.MessageUtil.isNetworkErrorText(result)) {
+                                                            Log.record("⚠️网络波动 | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " | data: " + result);
+                                                        } else {
+                                                            Log.error("new rpc response | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " args: " + rpcEntity.getRequestData() + " | data: " + result);
+                                                        }
                                                     }
                                                     Thread thread = rpcEntity.getRequestThread();
                                                     if (thread != null) {

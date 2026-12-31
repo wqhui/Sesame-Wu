@@ -106,6 +106,10 @@ public class MessageUtil {
         if (isCaptchaMessage(errorText)) {
             return "⚠️滑块验证[" + tag + "]#";
         }
+        // mtop error 46/48「当前网络不可用，请稍后重试」属网络/网关抖动：只算警告，不按失败告警
+        if (isNetworkError(jo)) {
+            return "⚠️网络波动[" + tag + "]#";
+        }
         switch (TaskBlacklist.classify(jo)) {
             case RETRYABLE:
                 return "⚠️限流[" + tag + "]#";
@@ -975,6 +979,48 @@ public class MessageUtil {
         return true;
     }
 
+    /**
+     * 是否为网络类临时错误（mtop error 46/48「当前网络不可用，请稍后重试」等）。
+     * <p>这类错误来自网关/链路抖动，不是业务拒绝，也不是动作节奏问题：按警告处理、可重试、不拉黑。
+     */
+    public static boolean isNetworkError(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        String code = jo.optString("error", "").trim();
+        if (code.isEmpty()) {
+            code = jo.optString("errorCode", "").trim();
+        }
+        if (code.isEmpty()) {
+            code = jo.optString("code", "").trim();
+        }
+        if (code.isEmpty()) {
+            code = jo.optString("resultCode", "").trim();
+        }
+        if ("46".equals(code) || "48".equals(code)) {
+            return true;
+        }
+        for (String field : FAIL_TEXT_FIELDS) {
+            String text = jo.optString(field, "");
+            if (text.contains("当前网络不可用") || text.contains("网络不可用")
+                    || text.contains("网络连接失败") || text.contains("当前网络异常")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 原始响应文本层面判断是否网络类临时错误（供 RPC 桥日志分级用） */
+    public static boolean isNetworkErrorText(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return false;
+        }
+        return raw.contains("当前网络不可用") || raw.contains("网络不可用")
+                || raw.contains("当前网络异常")
+                || raw.contains("\"error\":46") || raw.contains("\"error\":48")
+                || raw.contains("\"error\": 46") || raw.contains("\"error\": 48");
+    }
+
     /** 失败文案可能所在的字段（各接口字段不统一，不能只扫 desc） */
     private static final String[] FAIL_TEXT_FIELDS = {
             "desc", "resultDesc", "resultView", "memo", "errorMsg", "errorMessage", "resultMsg"
@@ -1021,7 +1067,8 @@ public class MessageUtil {
         return jo.optBoolean("retryable", false)
                 || jo.optBoolean("retriable", false)
                 || "3000".equals(code)
-                || "REMOTE_INVOKE_EXCEPTION".equals(code);
+                || "REMOTE_INVOKE_EXCEPTION".equals(code)
+                || isNetworkError(jo);
     }
 
     /**

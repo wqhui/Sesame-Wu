@@ -402,9 +402,10 @@ public final class TaskBlacklist {
         String code = extractCode(jo);
         String message = extractMessage(jo);
 
-        // 可重试：响应自带标记，或已知的限流/远端异常码
+        // 可重试：响应自带标记，或已知的限流/远端异常码，或网络类错误（46/48）
         if (jo.optBoolean("retryable", false) || jo.optBoolean("retriable", false)
-                || "3000".equals(code) || "REMOTE_INVOKE_EXCEPTION".equals(code)) {
+                || "3000".equals(code) || "REMOTE_INVOKE_EXCEPTION".equals(code)
+                || MessageUtil.isNetworkError(jo)) {
             return Kind.RETRYABLE;
         }
         // 服务端繁忙：临时故障

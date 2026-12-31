@@ -3801,6 +3801,9 @@ public class AntMember extends BaseAntMember {
                     if (!checkAlchemyRes(joinJo)) {
                         if (autoBlacklistAlchemyTask(templateId, title, joinJo)) {
                             // 服务端按错误码明确判定做不了：已落盘跳过，不打 ERROR
+                        } else if (isTransientNetError(joinJo)) {
+                            // 网络波动（46/48）：临时故障，下轮重试，只记运行日志
+                            Log.record("芝麻炼金⚗攒粒任务[" + title + "]网络波动，下轮重试");
                         } else {
                             // 注意：PROMISE_HAS_PROCESSING_TEMPLATE（上轮留下的进行中记录）属可恢复状态，
                             // 不在错误码白名单内，不会拉黑，下轮会重试
@@ -3832,7 +3835,7 @@ public class AntMember extends BaseAntMember {
                     }
                     else if (isTransientNetError(finishJo)) {
                         // 46/48 网络不可用、稍后重试：临时故障，下轮会重新尝试，不打 ERROR
-                        Log.record("芝麻炼金⚗攒粒任务[" + title + "]网络异常，下轮重试");
+                        Log.record("芝麻炼金⚗攒粒任务[" + title + "]网络波动，下轮重试");
                     }
                     else {
                         Log.error("芝麻炼金⚗攒粒任务 finish 失败: " + title + " - resultCode=" + finishJo.optString("resultCode")

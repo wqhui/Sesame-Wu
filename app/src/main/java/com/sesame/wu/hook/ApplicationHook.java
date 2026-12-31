@@ -217,6 +217,11 @@ public class ApplicationHook {
                     }
                 }, "authcode-worker").start();
                 Log.record("授权码桥🧩容器进程[" + lpparam.processName + "]已就绪");
+                // 子进程同样可能弹出验证弹窗：按开关安装拼图/滑块自动验证 Hook
+                if (com.sesame.wu.util.FeatureFlagStore.isSlideCaptchaEnabled()) {
+                    PuzzleCaptchaHook.install(lpparam.classLoader);
+                    Log.i(TAG, "子进程拼图 Hook 已安装: " + lpparam.processName);
+                }
             } catch (Throwable t) {
                 Log.record("授权码桥⚠️容器进程挂载失败[" + lpparam.processName + "]:" + t);
             }
@@ -554,6 +559,17 @@ public class ApplicationHook {
                 Log.printStackTrace("hook other service 失败", t);
             }
             hooked = true;
+
+            // 滑块/拼图验证自动处理（受「自动过滑块/拼图验证」开关控制）+ VPN/访问被拒绝 弹窗关闭
+            try {
+                PuzzleCaptchaHook.install(classLoader);
+                // 旧的 CaptchaDialog 提示弹窗处理：命中「请检查是否使用了代理软件或VPN」时关闭弹窗
+                CaptchaHook.setupHook(classLoader);
+                CaptchaHook.updateHooks(true);
+                Log.record("验证码处理：拼图/滑块 Hook 已安装，VPN 提示弹窗拦截已启用");
+            } catch (Throwable t) {
+                Log.printStackTrace("安装拼图/滑块验证 Hook 失败", t);
+            }
 
             // 汇总：能挂上几个、缺哪些，一眼可见（避免类缺失被静默吞掉）
             Log.record("Hook 状态：切号检测 " + switchHookOk + " 项、前后台感知 " + fgBgHookOk + " 项");
